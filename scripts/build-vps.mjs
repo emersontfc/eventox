@@ -12,12 +12,14 @@ const require = createRequire(path.join(root, "package.json"));
 
 console.log("🔍 [Eventox VPS] A verificar dependências de runtime...");
 
-// Verificar se better-sqlite3 e dependências essenciais estão instaladas em node_modules
+// Verificar se todas as dependências de produção do package.json estão instaladas em node_modules
+const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const deps = Object.keys(pkg.dependencies || {});
 let missingDependency = false;
-for (const dep of ["better-sqlite3", "@aws-sdk/client-s3", "qrcode"]) {
-  try {
-    require.resolve(`${dep}/package.json`);
-  } catch {
+for (const dep of deps) {
+  if (dep.startsWith("@types/")) continue;
+  const depPath = path.join(root, "node_modules", ...dep.split("/"));
+  if (!fs.existsSync(depPath)) {
     console.log(`📦 [Eventox VPS] Dependência em falta no node_modules: "${dep}"`);
     missingDependency = true;
     break;
