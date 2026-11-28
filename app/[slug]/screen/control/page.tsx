@@ -259,9 +259,13 @@ export default function ScreenControlPage({ params }: { params: Promise<{ slug: 
             <h1 className="text-2xl md:text-3xl font-bold text-white mt-1">
               Eventox Live — {screenState?.event?.title || 'Controlo de Ecrã'}
             </h1>
-            <p className="text-sm text-slate-400">
-              Controlo em tempo real de projecção 16:9, rotação de cenas e fila de boas-vindas.
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300 mt-1">
+              {screenState?.event?.hostName && (
+                <span>Anfitrião: <b className="text-amber-300">{screenState.event.hostName}</b></span>
+              )}
+              <span className="text-slate-600">•</span>
+              <span>Feed limpo sem barras para OBS Studio, NDI e projetores de qualquer dimensão</span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -269,7 +273,7 @@ export default function ScreenControlPage({ params }: { params: Promise<{ slug: 
               onClick={() => window.open(`/${slug}/screen`, '_blank')}
               className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-300 hover:bg-amber-500/20 transition shadow-lg"
             >
-              <Monitor size={18} /> Abrir Ecrã 16:9 Projector <ExternalLink size={14} />
+              <Monitor size={18} /> Abrir Tela de Projeção (OBS Feed) <ExternalLink size={14} />
             </button>
             <button
               onClick={() => window.open(`/${slug}/mural`, '_blank')}

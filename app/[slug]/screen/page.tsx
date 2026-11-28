@@ -465,9 +465,9 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       onMouseMove={handleMouseMove}
       className={`event-stage relative h-screen w-screen overflow-hidden bg-black flex items-center justify-center select-none font-sans ${previewMode ? 'event-stage-preview' : ''}`}
     >
-      {/* 16:9 Canvas Box with Responsive Scale & Safe Margin */}
+      {/* OBS Studio Clean Feed Canvas (Full bleed, adapts to all screen dimensions) */}
       <div
-        className={`event-stage-canvas relative w-full max-w-[1920px] aspect-video max-h-screen flex flex-col justify-between p-6 sm:p-10 md:p-12 lg:p-16 overflow-hidden bg-gradient-to-br ${themeClass} shadow-2xl`}
+        className={`event-stage-canvas relative w-full h-full min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 md:p-12 overflow-hidden bg-gradient-to-br ${themeClass}`}
       >
         {/* Ambient atmospheric glow */}
         <div className="absolute inset-0 pointer-events-none opacity-40 overflow-hidden">
@@ -525,54 +525,45 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           </div>
         )}
 
-        {/* Top Header Bar */}
-        <header className="relative z-10 flex items-center justify-between border-b border-white/10 pb-5 w-full shrink-0">
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-black font-black text-2xl shadow-xl">
-              ✦
-            </div>
-            <div>
-              <h2 className="text-xl sm:text-2xl md:text-3xl font-serif font-extrabold tracking-wide text-white uppercase truncate max-w-xl">
-                {event.title}
-              </h2>
-              <p className={`text-xs sm:text-sm md:text-base tracking-widest uppercase font-bold ${accentColor}`}>
-                {event.hostName}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-6 text-sm sm:text-base text-white/80 font-medium">
-            <div className="flex items-center gap-2">
-              <Calendar size={18} className={accentColor} />
-              <span>
-                {new Date(event.eventDate || Date.now()).toLocaleDateString('pt-PT', {
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </span>
-            </div>
-            <div className="hidden md:flex items-center gap-2">
-              <MapPin size={18} className={accentColor} />
-              <span className="truncate max-w-xs">{event.venue}</span>
-            </div>
-          </div>
-        </header>
-
-        {/* Central Stage */}
-        <section className="relative z-10 my-auto flex-1 flex items-center justify-center w-full py-4 overflow-hidden">
+        {/* Central Stage (Clean OBS Canvas with 100% space allocation) */}
+        <section className="relative z-10 w-full h-full flex-1 flex items-center justify-center py-2 overflow-hidden">
           {/* 1. SCENE: WELCOME */}
           {currentSceneType === 'welcome' && (
             <div className="flex flex-col items-center text-center animate-in fade-in zoom-in-95 duration-700 w-full max-w-5xl mx-auto px-4">
-              <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-5 py-2 text-xs sm:text-sm font-bold text-amber-300 tracking-widest uppercase shadow-lg backdrop-blur-md">
+              <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-6 py-2 text-xs sm:text-sm font-bold text-amber-300 tracking-widest uppercase shadow-lg backdrop-blur-md">
                 <Sparkles size={16} /> Celebração Oficial
               </span>
               <h1 className="font-serif text-5xl sm:text-7xl md:text-8xl font-black tracking-tight text-white leading-tight drop-shadow-2xl">
                 {event.title}
               </h1>
+              {event.hostName && (
+                <p className={`mt-5 text-xl sm:text-3xl md:text-4xl font-extrabold tracking-widest uppercase ${accentColor}`}>
+                  {event.hostName}
+                </p>
+              )}
               <p className="mt-5 text-xl sm:text-2xl md:text-3xl font-light text-amber-100/90 tracking-wide leading-relaxed max-w-3xl">
                 {event.description || 'Uma noite inesquecível de celebração, amizade e alegria.'}
               </p>
+              {(event.eventDate || event.venue) && (
+                <div className="mt-8 flex flex-wrap items-center justify-center gap-6 text-sm sm:text-base text-white/70">
+                  {event.eventDate && (
+                    <span className="inline-flex items-center gap-2">
+                      <Calendar size={18} className={accentColor} />
+                      {new Date(event.eventDate).toLocaleDateString('pt-PT', {
+                        day: 'numeric',
+                        month: 'long',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  )}
+                  {event.venue && (
+                    <span className="inline-flex items-center gap-2">
+                      <MapPin size={18} className={accentColor} />
+                      <span>{event.venue}</span>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -887,25 +878,31 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
           {/* 6. SCENE: ARRIVALS */}
           {currentSceneType === 'arrivals' && (
-            <div className="w-full max-w-4xl mx-auto text-center space-y-6 animate-in fade-in">
-              <span className="text-xs font-bold tracking-widest text-amber-400 uppercase">
-                ✦ BOAS-VINDAS AOS RECÉM-CHEGADOS ✦
+            <div className="w-full max-w-5xl mx-auto text-center space-y-8 animate-in fade-in duration-500 px-4">
+              <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-6 py-2.5 text-xs sm:text-sm font-bold text-amber-300 tracking-widest uppercase shadow-lg backdrop-blur-md">
+                <Sparkles size={16} /> Chegadas Recentes
               </span>
-              <h2 className="text-3xl sm:text-5xl font-serif font-bold text-white">
+              <h2 className="text-4xl sm:text-6xl md:text-7xl font-serif font-black text-white tracking-tight drop-shadow-xl">
                 A nossa celebração está completa!
               </h2>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6">
-                {recentArrivals.map((g) => (
-                  <div
-                    key={g.id}
-                    className="p-4 rounded-2xl bg-white/5 border border-white/10 text-center space-y-1 shadow-lg"
-                  >
-                    <span className="text-xl">✨</span>
-                    <strong className="text-sm font-semibold text-white block truncate">{g.name}</strong>
-                    <span className="text-[10px] text-amber-300 uppercase tracking-wider">Presente</span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 pt-4 max-w-4xl mx-auto">
+                {recentArrivals.length > 0 ? (
+                  recentArrivals.map((g) => (
+                    <div
+                      key={g.id}
+                      className="p-5 rounded-2xl bg-black/50 border border-amber-400/20 text-center space-y-2 shadow-xl backdrop-blur-md"
+                    >
+                      <span className="text-2xl sm:text-3xl block">✨</span>
+                      <strong className="text-base sm:text-lg font-bold text-white block truncate">{g.name}</strong>
+                      <span className="text-[11px] text-amber-300 uppercase tracking-widest font-semibold block">Presente</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="col-span-full py-8 text-neutral-400 text-lg italic">
+                    A aguardar registo de entrada dos convidados...
                   </div>
-                ))}
+                )}
               </div>
             </div>
           )}
@@ -941,45 +938,44 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           )}
 
           {(currentSceneType === 'tribute' || currentSceneType === 'gratitude') && (
-            <div className="screen-tribute">
-              <h2>{currentSceneType === 'tribute' ? 'Homenagem' : 'Obrigado pela tua presença'}</h2>
-              {currentSceneType === 'tribute' && (activeMessage?.text || currentQuote?.quote) ? (
-                <blockquote>{activeMessage?.text || currentQuote?.quote}</blockquote>
-              ) : <p>{event.title}</p>}
+            <div className="w-full max-w-5xl mx-auto text-center space-y-8 animate-in fade-in zoom-in-95 duration-500 px-4">
+              <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-6 py-2.5 text-xs sm:text-sm font-bold text-amber-300 tracking-widest uppercase shadow-lg backdrop-blur-md">
+                <Heart size={16} className="text-amber-400 fill-amber-400/30" />
+                {currentSceneType === 'tribute' ? '✦ MENSAGEM DE HOMENAGEM & DEDICATÓRIA ✦' : '✦ AGRADECIMENTO OFICIAL ✦'}
+              </span>
+
+              <div className="p-8 sm:p-12 md:p-16 rounded-3xl bg-black/60 border border-amber-400/30 backdrop-blur-2xl shadow-2xl relative overflow-hidden">
+                <div className="absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
+                <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-48 h-48 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
+
+                <blockquote className="font-serif italic text-2xl sm:text-4xl md:text-5xl font-medium text-white leading-relaxed tracking-wide drop-shadow-md">
+                  "{activeMessage?.text || currentQuote?.quote || event.description || event.title}"
+                </blockquote>
+
+                {(activeMessage?.category || currentQuote?.author || event.hostName) && (
+                  <div className="mt-8 pt-6 border-t border-white/10 flex items-center justify-center gap-3">
+                    <span className="h-0.5 w-8 bg-amber-400/60" />
+                    <p className="text-base sm:text-xl font-bold tracking-widest text-amber-300 uppercase">
+                      {activeMessage ? (activeMessage.category === 'honra' ? 'Mesa de Honra' : activeMessage.category) : currentQuote?.author || event.hostName}
+                    </p>
+                    <span className="h-0.5 w-8 bg-amber-400/60" />
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>
 
-        {/* Bottom Bar: Broadcast Ticker Marquee */}
-        {settings.broadcastTicker ? (
-          <footer className="relative z-10 w-full border-t border-amber-500/40 bg-gradient-to-r from-amber-950/80 via-black/90 to-amber-950/80 py-2.5 px-6 rounded-2xl backdrop-blur-md shadow-2xl flex items-center justify-between overflow-hidden">
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-500 text-slate-950">
-                NOTÍCIA
-              </span>
-              <Radio size={14} className="text-amber-400 animate-pulse" />
-            </div>
-            <div className="overflow-hidden whitespace-nowrap flex-1 ml-4 text-sm md:text-base font-bold text-amber-200">
-              <span className="inline-block animate-marquee">
-                📢 {settings.broadcastTicker} · Organização do Evento · {event.title}
-              </span>
-            </div>
-          </footer>
-        ) : (
-          <footer className="relative z-10 flex items-center justify-between border-t border-white/10 pt-4 w-full text-xs text-white/60">
-            <div className="flex items-center gap-2">
-              <Sparkles size={14} className="text-amber-400" />
-              <span>Eventox Live Cinema · Transmissão 16:9</span>
-            </div>
-            {currentQuote && (
-              <p className="hidden md:block italic max-w-xl truncate text-amber-100/70">
-                "{currentQuote.quote}" {currentQuote.author && `— ${currentQuote.author}`}
-              </p>
-            )}
-            <div className="font-mono text-[10px] text-neutral-500">
-              Sincronizado v{settings.version || 1}
-            </div>
-          </footer>
+        {/* Floating Broadcast Lower-Third Overlay (Non-disruptive, does not eat layout space) */}
+        {settings.broadcastTicker && (
+          <aside className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-4xl border border-amber-500/50 bg-black/90 backdrop-blur-xl px-6 py-3 rounded-2xl shadow-2xl flex items-center gap-4 animate-in fade-in slide-in-from-bottom-4 pointer-events-none">
+            <span className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-black uppercase bg-amber-500 text-slate-950 flex items-center gap-1.5 shadow">
+              <Radio size={13} className="animate-pulse" /> NOTÍCIA LIVE
+            </span>
+            <p className="flex-1 text-sm md:text-base font-bold text-amber-200 truncate tracking-wide">
+              {settings.broadcastTicker}
+            </p>
+          </aside>
         )}
       </div>
     </div>

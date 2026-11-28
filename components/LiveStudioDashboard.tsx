@@ -542,16 +542,39 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         <div className="studio-heading">
           <span className="studio-heading-icon"><Monitor size={23} aria-hidden="true" /></span>
           <div>
-            <h1>Estúdio Live</h1>
-            <p>{screenData?.event?.title || 'Controlo do ecrã do evento'}</p>
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
+              <h1>Estúdio Live — OBS Feed</h1>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-300 mt-1">
+              <strong className="text-amber-400 font-bold uppercase">{screenData?.event?.title || 'Gala de Graduação'}</strong>
+              {screenData?.event?.hostName && (
+                <>
+                  <span className="text-neutral-500">•</span>
+                  <span>Anfitrião: <b className="text-white">{screenData.event.hostName}</b></span>
+                </>
+              )}
+              {screenData?.event?.venue && (
+                <>
+                  <span className="text-neutral-500">•</span>
+                  <span>Local: {screenData.event.venue}</span>
+                </>
+              )}
+              {screenData?.event?.eventDate && (
+                <>
+                  <span className="text-neutral-500">•</span>
+                  <span>Data: {new Date(screenData.event.eventDate).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+                </>
+              )}
+            </div>
           </div>
         </div>
         <div className="studio-header-actions">
           <button type="button" className="studio-control" onClick={() => { setError(null); void loadStudioState(); }}>
             <RefreshCw size={16} /> Atualizar
           </button>
-          <a className="studio-control studio-accent" href={`/${slug}/screen`} target="_blank" rel="noopener noreferrer">
-            <ExternalLink size={17} /> Abrir ecrã
+          <a className="studio-control studio-accent" href={`/${slug}/screen`} target="_blank" rel="noopener noreferrer" title="Abrir ecrã limpo para OBS Studio ou Projetor">
+            <ExternalLink size={17} /> Abrir Tela (OBS Feed)
           </a>
         </div>
       </header>
