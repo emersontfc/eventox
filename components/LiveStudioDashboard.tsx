@@ -55,16 +55,16 @@ interface GameSession {
 }
 
 const sceneLibrary = [
-  { id: 'welcome', title: 'Boas-vindas', desc: 'Nome, anfitrião e local do evento' },
-  { id: 'countdown', title: 'Contagem regressiva', desc: 'Contagem até à hora do evento' },
-  { id: 'arrivals', title: 'Chegadas', desc: 'Convidados com entrada registada' },
-  { id: 'schedule', title: 'Programa', desc: 'Momentos publicados no convite' },
-  { id: 'quiz', title: 'Quiz Live', desc: 'Sala, perguntas e pódio' },
-  { id: 'poll', title: 'Votação', desc: 'Resultados em tempo real' },
-  { id: 'wordcloud', title: 'Nuvem de palavras', desc: 'Palavras enviadas pelo público' },
-  { id: 'gallery_mural', title: 'Galeria', desc: 'Fotos e vídeos aprovados' },
-  { id: 'tribute', title: 'Homenagem', desc: 'Dedicatória ou citação do evento' },
-  { id: 'gratitude', title: 'Encerramento', desc: 'Mensagem final para os convidados' },
+  { id: 'welcome', title: 'Boas-vindas', desc: 'Abertura oficial e anfitrião', duration: 15, icon: '✦' },
+  { id: 'countdown', title: 'Contagem Regressiva', desc: 'Cronómetro oficial da noite', duration: 15, icon: '⏳' },
+  { id: 'arrivals', title: 'Chegadas Recentes', desc: 'Acolhimento aos convidados', duration: 15, icon: '✨' },
+  { id: 'schedule', title: 'Programa do Evento', desc: 'Momentos publicados no convite', duration: 15, icon: '📋' },
+  { id: 'gallery_mural', title: 'Galeria Live', desc: 'Fotos e vídeos aprovados', duration: 15, icon: '📷' },
+  { id: 'quiz', title: 'Quiz Live Interativo', desc: 'Competição Kahoot com PIN e pódio', duration: 20, icon: '🎮' },
+  { id: 'poll', title: 'Votação das Mesas', desc: 'Resultados em tempo real', duration: 15, icon: '📊' },
+  { id: 'wordcloud', title: 'Nuvem de Palavras', desc: 'Palavras enviadas pelo público', duration: 15, icon: '☁️' },
+  { id: 'tribute', title: 'Homenagens & Mensagens', desc: 'Dedicatória e mensagens de honra', duration: 15, icon: '❤️' },
+  { id: 'gratitude', title: 'Agradecimento & Encerramento', desc: 'Mensagem final aos convidados', duration: 15, icon: '🥂' },
 ];
 
 const sceneTitle = (id: string) => sceneLibrary.find(scene => scene.id === id)?.title || id.replaceAll('_', ' ');
@@ -114,6 +114,12 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [syncMode, setSyncMode] = useState<'connecting' | 'live' | 'polling'>('connecting');
   const [tickerInput, setTickerInput] = useState('');
   const [emergencyText, setEmergencyText] = useState('Atenção a todos os presentes: por favor aguardem instruções da organização.');
+  const [nowTime, setNowTime] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTime(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Game creation modal / form
   const [newGameTitle, setNewGameTitle] = useState('');
@@ -528,6 +534,12 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const isEmergency = Boolean(screenData?.settings?.emergencyMode);
   const tickerText = screenData?.settings?.broadcastTicker;
 
+  const sceneStartedAtMs = screenData?.settings?.sceneStartedAt ? new Date(screenData.settings.sceneStartedAt).getTime() : 0;
+  const sceneDuration = screenData?.settings?.sceneDurationSeconds || screenData?.settings?.rotateInterval || 15;
+  const elapsedSeconds = sceneStartedAtMs ? Math.max(0, Math.floor((nowTime - sceneStartedAtMs) / 1000)) : 0;
+  const secondsRemaining = Math.max(0, sceneDuration - elapsedSeconds);
+  const progressPercent = Math.min(100, Math.round((elapsedSeconds / sceneDuration) * 100));
+
   return (
     <div className="studio-workspace space-y-5">
       {/* Toast Notification */}
@@ -592,14 +604,207 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           <button type="button" aria-label="Fechar erro" onClick={() => setError(null)}><X size={18} /></button>
         </div>
       )}
+      {/* MASTER BROADCAST SWITCHER (A/B PROGRAM & PREVIEW DECK + RUNDOWN) */}
+      <section className="rounded-3xl bg-slate-950 border border-slate-800 p-4 md:p-6 shadow-2xl space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* LEFT COLUMN: PROGRAM (NO AR / RED TALLY) */}
+          <div className="lg:col-span-6 min-w-0 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-3 w-3 rounded-full bg-rose-500 animate-pulse" />
+                <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-rose-400">
+                  PROGRAM · NO AR NO ECRÃ
+                </h3>
+              </div>
+              <span className="text-xs font-bold text-amber-300">
+                {screenData?.projection ? 'Projeção Especial' : sceneTitle(currentScene)}
+              </span>
+            </div>
+
+            {/* Video mirror frame */}
+            <div className="relative rounded-2xl overflow-hidden border-2 border-rose-500/40 shadow-2xl bg-black">
+              <StudioPreview slug={slug} />
+            </div>
+
+            {/* Playback Controls & Timeline Bar */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-900 border border-white/10">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  onClick={handlePrevScene}
+                  className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white cursor-pointer"
+                  title="Cena Anterior"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <button
+                  onClick={handleTogglePause}
+                  className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    isPaused
+                      ? 'bg-amber-500 text-slate-950 border border-amber-400 shadow-lg shadow-amber-500/20'
+                      : 'bg-white/10 text-white hover:bg-white/15'
+                  }`}
+                >
+                  {isPaused ? <Play size={14} /> : <Pause size={14} />}
+                  {isPaused ? 'Retomar Rotação' : 'Congelar Cena'}
+                </button>
+                <button
+                  onClick={handleNextScene}
+                  className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white cursor-pointer"
+                  title="Próxima Cena"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+
+              {/* Countdown / Progress info */}
+              <div className="text-xs text-neutral-400 flex items-center gap-2">
+                <span>⏱️ {isPaused ? 'Em pausa' : `Próxima cena em ${secondsRemaining}s`}</span>
+                <div className="w-24 h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-500 ${isPaused ? 'bg-amber-500' : 'bg-emerald-400'}`}
+                    style={{ width: `${isPaused ? 100 : progressPercent}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT COLUMN: PREVIEW & MASTER RUNDOWN */}
+          <div className="lg:col-span-6 min-w-0 space-y-4">
+            {/* Cue Box (Cena em Preparação) */}
+            <div className={`p-4 rounded-2xl border transition-all ${
+              stagedSceneId
+                ? 'bg-emerald-950/40 border-emerald-500/60 shadow-xl'
+                : 'bg-slate-900 border-white/10'
+            }`}>
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <span className={`h-2.5 w-2.5 rounded-full ${stagedSceneId ? 'bg-emerald-400 animate-ping' : 'bg-neutral-600'}`} />
+                  <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                    PREVIEW · EM PREPARAÇÃO
+                  </span>
+                </div>
+                {stagedSceneId && (
+                  <button
+                    onClick={() => setStagedSceneId('')}
+                    className="text-[10px] text-neutral-400 hover:text-white cursor-pointer"
+                  >
+                    Descartar
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h4 className="text-base sm:text-lg font-bold text-white truncate">
+                    {stagedSceneId ? sceneTitle(stagedSceneId) : 'Nenhuma cena na prévia'}
+                  </h4>
+                  <p className="text-xs text-neutral-400 truncate">
+                    {stagedSceneId
+                      ? sceneLibrary.find(s => s.id === stagedSceneId)?.desc
+                      : 'Clica em "Prévia" em qualquer cena da lista abaixo para preparar a transição.'}
+                  </p>
+                </div>
+
+                {stagedSceneId && (
+                  <button
+                    disabled={sceneBusy}
+                    onClick={handlePublishStaged}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black text-xs uppercase tracking-widest shadow-xl shadow-emerald-500/25 transition cursor-pointer flex items-center justify-center gap-2 shrink-0 animate-pulse"
+                  >
+                    <Radio size={14} /> CUT / AO VIVO ➔
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Master Rundown List (01 a 10) */}
+            <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
+              <div className="flex items-center justify-between px-2 pb-1 border-b border-white/10 text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
+                <span>Alinhamento de Transmissão (Rundown)</span>
+                <span>{sceneLibrary.length} Cenas em Sequência</span>
+              </div>
+
+              <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
+                {sceneLibrary.map((s, index) => {
+                  const isCurrent = currentScene === s.id;
+                  const isStaged = stagedSceneId === s.id;
+                  const numStr = String(index + 1).padStart(2, '0');
+
+                  return (
+                    <div
+                      key={s.id}
+                      className={`flex items-center justify-between p-2.5 rounded-xl border transition ${
+                        isCurrent
+                          ? 'bg-rose-500/15 border-rose-500/50 text-white shadow-md'
+                          : isStaged
+                          ? 'bg-emerald-500/10 border-emerald-500/40 text-neutral-200'
+                          : 'bg-white/5 border-white/5 text-neutral-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="font-mono text-xs font-bold text-neutral-500">
+                          {numStr}
+                        </span>
+                        <span className="text-base shrink-0">{s.icon}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <strong className="text-xs text-white truncate block">{s.title}</strong>
+                            {isCurrent && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-rose-500 text-white animate-pulse">
+                                NO AR
+                              </span>
+                            )}
+                            {isStaged && !isCurrent && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-500 text-slate-950">
+                                PRÉVIA
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-neutral-400 truncate block">{s.desc}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        <button
+                          disabled={sceneBusy || isStaged}
+                          onClick={() => handleStageScene(s.id)}
+                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[10px] font-bold text-neutral-200 cursor-pointer"
+                          title="Carregar para a Prévia"
+                        >
+                          Prévia
+                        </button>
+                        <button
+                          disabled={sceneBusy || isCurrent}
+                          onClick={() => handlePublishScene(s.id)}
+                          className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer ${
+                            isCurrent
+                              ? 'bg-white/5 text-neutral-500 cursor-default'
+                              : 'bg-rose-600 hover:bg-rose-500 text-white shadow'
+                          }`}
+                          title="Cortar imediatamente para o ar"
+                        >
+                          CUT
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SPECIALIZED ENGINES DOCK (ALWAYS UNDER MASTER MONITOR) */}
       <nav className="studio-tabs" aria-label="Secções do Estúdio Live">
         {([
-          { id: 'monitor', label: 'Monitor', icon: Monitor },
+          { id: 'monitor', label: 'Avisos & Som', icon: Monitor },
           { id: 'projection', label: 'Projeção', icon: Eye },
           { id: 'program', label: 'Programa', icon: CalendarDays },
           { id: 'polls', label: 'Votações', icon: BarChart3 },
-          { id: 'games', label: 'Quiz', icon: Trophy, count: activeSession ? 'Ativo' : '' },
-          { id: 'interactions', label: 'Interações', icon: Cloud },
+          { id: 'games', label: 'Quiz Live', icon: Trophy, count: activeSession ? 'Ativo' : '' },
+          { id: 'interactions', label: 'Nuvem de Palavras', icon: Cloud },
           { id: 'messages', label: 'Mensagens', icon: MessageSquare, count: messages.filter(m => m.status === 'pendente').length || '' },
         ] as const).map(({ id, label, icon: Icon, ...meta }) => (
           <button key={id} type="button" aria-pressed={activeTab === id} onClick={() => setActiveTab(id)}>
@@ -609,181 +814,89 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         ))}
       </nav>
 
-      {activeTab === 'projection' && <ProjectionQueue slug={slug} />}
-      {activeTab === 'program' && <LiveProgramControl slug={slug} />}
-      {activeTab === 'polls' && <PollOperatorPanel slug={slug} />}
-
-      {/* TAB 1: MONITOR & TIMELINE */}
+      {/* QUICK ANNOUNCEMENT & SOUND TOOLS DOCK */}
       {activeTab === 'monitor' && (
-        <div className="studio-monitor-grid">
-          {/* Left: 16:9 Mirror View & Staging */}
-          <div className="min-w-0 space-y-4">
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-4 shadow-xl">
-              <div className="studio-panel-heading">
-                <h2>Prévia da transmissão</h2>
-                <span>{sceneTitle(currentScene)} · 16:9</span>
-              </div>
-              <StudioPreview slug={slug} />
-
-              {/* Playback & Staging Deck */}
-              <div className="studio-playback">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handlePrevScene}
-                    className="p-2 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-white cursor-pointer"
-                    title="Cena Anterior"
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-                  <button
-                    onClick={handleTogglePause}
-                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                      isPaused
-                        ? 'bg-amber-500 text-slate-950 border-amber-600'
-                        : 'bg-white/5 border-white/10 text-white hover:bg-white/10'
-                    }`}
-                  >
-                    {isPaused ? <Play size={14} /> : <Pause size={14} />}
-                    {isPaused ? 'Retomar Rotação' : 'Congelar Cena'}
-                  </button>
-                  <button
-                    onClick={handleNextScene}
-                    className="p-2 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-white cursor-pointer"
-                    title="Próxima Cena"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-
-                {/* Staging GO LIVE */}
-                <div className="studio-stage-actions">
-                  <select
-                    aria-label="Cena a preparar"
-                    value={stagedSceneId}
-                    disabled={sceneBusy}
-                    onChange={event => handleStageScene(event.target.value)}
-                    className="rounded-xl bg-slate-950 border border-white/15 px-3 py-1.5 text-xs text-white"
-                  >
-                    <option value="" disabled>Preparar cena</option>
-                    {sceneLibrary.map(scene => <option value={scene.id} key={scene.id}>{scene.title}</option>)}
-                  </select>
-
-                  <button
-                    disabled={sceneBusy || !stagedSceneId}
-                    onClick={handlePublishStaged}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs uppercase tracking-wide transition cursor-pointer shadow-lg shadow-emerald-500/20"
-                  >
-                    <Radio size={14} /> Enviar para o ar
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Direct Screen Announcement / Tribute Dispatcher */}
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-4">
-              <h4 className="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-2 flex items-center justify-between">
-                <span>Aviso / Mensagem no Palco (Ecrã)</span>
-                {tickerText && (
-                  <button
-                    onClick={handleClearTicker}
-                    className="text-[10px] text-rose-400 hover:underline cursor-pointer"
-                  >
-                    Limpar Mensagem Atual
-                  </button>
-                )}
-              </h4>
-              <form onSubmit={handleSendTicker} className="studio-inline-form">
-                <input
-                  type="text"
-                  aria-label="Mensagem no ecrã"
-                  value={tickerInput}
-                  onChange={(e) => setTickerInput(e.target.value)}
-                  placeholder="Ex: Todos os convidados para o brinde de honra · Boas-vindas ao formando..."
-                  className="flex-1 rounded-xl bg-slate-950 border border-white/15 px-4 py-2 text-xs text-white placeholder-neutral-500"
-                />
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+          <div className="md:col-span-7 rounded-2xl bg-slate-900 border border-white/10 p-5 space-y-3">
+            <h4 className="text-xs font-bold text-neutral-300 uppercase tracking-wider flex items-center justify-between">
+              <span>Projetar Mensagem / Aviso no Palco</span>
+              {tickerText && (
                 <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                  onClick={handleClearTicker}
+                  className="text-[10px] text-rose-400 hover:underline cursor-pointer"
                 >
-                  Projetar
+                  Limpar Mensagem Atual
                 </button>
-              </form>
-            </div>
+              )}
+            </h4>
+            <p className="text-xs text-neutral-400">
+              Esta mensagem será apresentada em destaque no palco principal da tela (cena de Homenagens & Avisos).
+            </p>
+            <form onSubmit={handleSendTicker} className="studio-inline-form">
+              <input
+                type="text"
+                aria-label="Mensagem no ecrã"
+                value={tickerInput}
+                onChange={(e) => setTickerInput(e.target.value)}
+                placeholder="Ex: Todos os convidados para o brinde de honra · Boas-vindas ao formando..."
+                className="flex-1 rounded-xl bg-slate-950 border border-white/15 px-4 py-2.5 text-xs text-white placeholder-neutral-500"
+              />
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs uppercase cursor-pointer"
+              >
+                Projetar no Palco
+              </button>
+            </form>
           </div>
 
-          {/* Right: Scene Library & Direct Triggers */}
-          <div className="min-w-0 space-y-4">
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-4">
-              <div className="studio-panel-heading"><h2>Cenas disponíveis</h2></div>
-              <div className="space-y-2">
-                {sceneLibrary.map((s) => {
-                  const isCurrent = currentScene === s.id;
-                  const isStaged = stagedSceneId === s.id;
-                  return (
-                    <div
-                      key={s.id}
-                      className={`studio-scene p-3 rounded-xl border transition ${
-                        isCurrent
-                          ? 'bg-amber-500/15 border-amber-500/40 text-white'
-                          : 'bg-white/5 border-white/5 text-neutral-300 hover:border-white/15'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <strong className="text-xs">{s.title}</strong>
-                          {isCurrent && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] bg-rose-500 text-white font-bold animate-pulse">
-                              NO AR
-                            </span>
-                          )}
-                          {isStaged && !isCurrent && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
-                              PRONTO
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-neutral-400">{s.desc}</p>
-                      </div>
-
-                      <div className="studio-scene-actions">
-                        <button
-                          disabled={sceneBusy || isStaged}
-                          onClick={() => handleStageScene(s.id)}
-                          className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] text-neutral-300 cursor-pointer"
-                        >
-                          Preparar
-                        </button>
-                        <button
-                          disabled={sceneBusy || isCurrent}
-                          onClick={() => handlePublishScene(s.id)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
-                            isCurrent
-                              ? 'bg-white/10 text-neutral-400 cursor-default'
-                              : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                          }`}
-                        >
-                          Enviar
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+          <div className="md:col-span-5 rounded-2xl bg-slate-900 border border-white/10 p-5 space-y-3">
+            <h4 className="text-xs font-bold text-neutral-300 uppercase tracking-wider">
+              Efeitos Sonoros & Emergência
+            </h4>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => playSoundEffect('beep')}
+                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs text-neutral-200 font-semibold cursor-pointer flex items-center gap-1.5"
+              >
+                <Volume2 size={15} /> Sino / Tick
+              </button>
+              <button
+                type="button"
+                onClick={() => playSoundEffect('fanfare')}
+                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs text-amber-300 font-semibold cursor-pointer flex items-center gap-1.5"
+              >
+                🎺 Fanfarra
+              </button>
+              <button
+                type="button"
+                onClick={() => playSoundEffect('success')}
+                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs text-emerald-300 font-semibold cursor-pointer flex items-center gap-1.5"
+              >
+                ✅ Vitória
+              </button>
             </div>
-            <section className="studio-utility">
-              <h2>Som e alerta</h2>
-              <div className="studio-inline-form">
-                <button type="button" className="studio-control" onClick={() => playSoundEffect('beep')}>
-                  <Volume2 size={16} /> Testar som
-                </button>
-                <button type="button" className="studio-control studio-danger" onClick={() => handleToggleEmergency(!isEmergency)}>
-                  <AlertTriangle size={16} /> {isEmergency ? 'Desativar alerta' : 'Ativar alerta'}
-                </button>
-              </div>
-            </section>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => handleToggleEmergency(!isEmergency)}
+                className={`w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
+                  isEmergency
+                    ? 'bg-red-600 text-white border-red-500 animate-pulse'
+                    : 'bg-red-950/40 text-red-300 border-red-900/50 hover:bg-red-950/70'
+                }`}
+              >
+                <AlertTriangle size={15} /> {isEmergency ? 'Desativar Aviso de Emergência' : '🚨 Ativar Modo de Emergência'}
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      {activeTab === 'projection' && <ProjectionQueue slug={slug} />}
+      {activeTab === 'program' && <LiveProgramControl slug={slug} />}
+      {activeTab === 'polls' && <PollOperatorPanel slug={slug} />}
 
       {/* TAB 2: LIVE QUIZ & KAHOOT ENGINE */}
       {activeTab === 'games' && (

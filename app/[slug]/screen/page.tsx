@@ -260,7 +260,25 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     try {
       eventSource = new EventSource(`/api/screen/${encodeURIComponent(slug)}/stream`);
       eventSource.onopen = () => { stopPolling(); refresh(); };
-      eventSource.addEventListener('update', refresh);
+      eventSource.addEventListener('update', (e: MessageEvent) => {
+        try {
+          const payload = JSON.parse(e.data);
+          if (payload?.settings) {
+            setScreenData((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  ...payload.settings,
+                },
+                activeMessage: payload.activeMessage !== undefined ? payload.activeMessage : prev.activeMessage,
+              };
+            });
+          }
+        } catch {}
+        refresh();
+      });
       eventSource.onerror = startPolling;
     } catch {
       startPolling();
@@ -440,7 +458,11 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
   const { event, settings, activeMessage, quotes = [], photos = [], program = [], recentArrivals = [], activeGameSession, interactions,
     projection, liveProgram, livePoll } = screenData!;
-  const currentSceneType = settings.activeSceneId || 'welcome';
+  const rawSceneId = settings.activeSceneId || 'welcome';
+  const currentSceneType =
+    rawSceneId === 'fun_quote' ? 'tribute' :
+    rawSceneId === 'qr_code' ? 'welcome' :
+    rawSceneId;
   const currentQuote = quotes.length > 0 ? quotes[liveQuoteIndex % quotes.length] : null;
   const programPage = (contentPage % Math.max(1, Math.ceil(program.length / 4))) * 4;
   const galleryItem = photos[contentPage % photos.length];

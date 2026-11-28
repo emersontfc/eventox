@@ -57,6 +57,44 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .where(and(eq(screenScenes.eventId, event.id), eq(screenScenes.isActive, true)))
       .orderBy(asc(screenScenes.position), asc(screenScenes.id));
 
+    // Server-authoritative auto-advance for synchronized studio broadcast
+    if (
+      settings &&
+      settings.autoRotate &&
+      !settings.isPaused &&
+      !settings.holdScene &&
+      !settings.emergencyMode &&
+      settings.sceneStartedAt
+    ) {
+      const started = new Date(settings.sceneStartedAt).getTime();
+      const durationMs = (settings.sceneDurationSeconds || settings.rotateInterval || 15) * 1000;
+      if (Date.now() - started >= durationMs && scenes.length > 1) {
+        const curIdx = scenes.findIndex((s: any) => s.sceneType === settings.activeSceneId);
+        const nextIdx = curIdx >= 0 ? (curIdx + 1) % scenes.length : 0;
+        const nextScene = scenes[nextIdx];
+        const newVersion = (settings.version || 1) + 1;
+        const nowIso = new Date().toISOString();
+
+        await db
+          .update(screenSettings)
+          .set({
+            activeSceneId: nextScene.sceneType,
+            sceneStartedAt: nowIso,
+            version: newVersion,
+            updatedAt: nowIso,
+          })
+          .where(eq(screenSettings.eventId, event.id));
+
+        settings = {
+          ...settings,
+          activeSceneId: nextScene.sceneType,
+          sceneStartedAt: nowIso,
+          version: newVersion,
+          updatedAt: nowIso,
+        };
+      }
+    }
+
     // 3. Active / Recent broadcast message
     const [activeMessage] = await db
       .select({
