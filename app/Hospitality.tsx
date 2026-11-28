@@ -96,6 +96,7 @@ export default function Hospitality({
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState('');
   const [orderFilter, setOrderFilter] = useState(initialOrderFilter);
+  const [selectedTableFilter, setSelectedTableFilter] = useState<number>(0);
   const [activePlayingSong, setActivePlayingSong] = useState<Song | null>(null);
 
   const allGuests = useMemo(() => {
@@ -157,15 +158,17 @@ export default function Hospitality({
 
   const ordered = useMemo(() => {
     return data.orders
-      .filter((o) =>
-        orderFilter === 'todos'
+      .filter((o) => {
+        const matchesStatus = orderFilter === 'todos'
           ? true
           : orderFilter === 'ativos'
           ? !['entregue', 'cancelado'].includes(o.status)
-          : o.status === orderFilter
-      )
+          : o.status === orderFilter;
+        const matchesTable = selectedTableFilter === 0 || o.tableId === selectedTableFilter;
+        return matchesStatus && matchesTable;
+      })
       .sort((a, b) => b.id - a.id);
-  }, [data.orders, orderFilter]);
+  }, [data.orders, orderFilter, selectedTableFilter]);
 
   const sortedSongs = [...data.songs].sort((a, b) => a.position - b.position || a.id - b.id);
   const available = data.items.filter((p) => p.available && p.stock > 0);
@@ -600,15 +603,30 @@ export default function Hospitality({
             <section className="h-order-list">
               <div className="h-list-head">
                 <h2>Pedidos registados</h2>
-                <select value={orderFilter} onChange={(e) => setOrderFilter(e.target.value)}>
-                  <option value="ativos">Ativos</option>
-                  <option value="todos">Todos</option>
-                  {Object.entries(orderStatus).map(([k, v]) => (
-                    <option value={k} key={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <select
+                    aria-label="Filtrar por mesa"
+                    value={selectedTableFilter}
+                    onChange={(e) => setSelectedTableFilter(+e.target.value)}
+                    style={{ minWidth: '150px' }}
+                  >
+                    <option value={0}>Todas as mesas</option>
+                    {tables.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        Mesa {t.id} — {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select aria-label="Filtrar por estado" value={orderFilter} onChange={(e) => setOrderFilter(e.target.value)}>
+                    <option value="ativos">Ativos</option>
+                    <option value="todos">Todos</option>
+                    {Object.entries(orderStatus).map(([k, v]) => (
+                      <option value={k} key={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {ordered.map((o) => {
