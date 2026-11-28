@@ -14,7 +14,7 @@ export async function GET(_request: Request, context: Context) {
 
 export async function POST(request: Request, context: Context) {
   const { token } = await context.params;
-  const body = await request.json().catch(() => null);
+  const body = (await request.json().catch(() => null)) as Record<string, any> | null;
   if ((body?.member !== 0 && body?.member !== 1) || !['confirmado', 'recusado'].includes(body?.status)) {
     return json({ error: 'Resposta inválida.' }, 400);
   }

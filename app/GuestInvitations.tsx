@@ -24,7 +24,7 @@ export default function GuestInvitations({ slug }: { slug: string }) {
   useEffect(() => {
     const controller = new AbortController();
     fetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async response => {
-      const data = await response.json();
+      const data = (await response.json()) as any;
       if (!response.ok) throw new Error(data.error);
       setInvitations(data.invitations);
       setGuests(data.guests);
@@ -62,7 +62,7 @@ export default function GuestInvitations({ slug }: { slug: string }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ guestIds: selected, replaceSingles }),
       });
-      const data = await response.json();
+      const data = (await response.json()) as any;
       if (!response.ok) throw new Error(data.error);
       const invite: Invitation = data.invitation;
       setInvitations(previous => [invite, ...(previous ?? []).filter(item =>
@@ -89,7 +89,7 @@ export default function GuestInvitations({ slug }: { slug: string }) {
         method: 'DELETE', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: invite.token }),
       });
-      const data = await response.json();
+      const data = (await response.json()) as any;
       if (!response.ok) throw new Error(data.error);
       setInvitations(previous => previous?.filter(item => item.token !== invite.token) ?? []);
       if (latest === invite.token) setLatest('');

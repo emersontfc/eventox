@@ -35,7 +35,7 @@ export async function GET(_request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   const event = await eventForOrganizer(context);
   if (!event) return json({ error: 'Acesso reservado à organização.' }, 403);
-  const body = await request.json().catch(() => null);
+  const body = (await request.json().catch(() => null)) as Record<string, any> | null;
   const ids: number[] = body?.guestIds;
   if (!Array.isArray(ids) || ![1, 2].includes(ids.length) ||
       !ids.every(id => Number.isSafeInteger(id) && id > 0) || new Set(ids).size !== ids.length) {
@@ -58,7 +58,7 @@ export async function POST(request: Request, context: Context) {
     if (related.some(row => row.companionId !== null)) {
       return { error: 'Um dos convidados já tem um convite de casal. Revoga esse convite antes de o reagrupar.', status: 409 };
     }
-    if (related.length && body.replaceSingles !== true) {
+    if (related.length && body?.replaceSingles !== true) {
       return { error: 'Confirma a substituição dos links individuais para criar o convite de casal.', status: 409 };
     }
     if (related.length) {
@@ -77,7 +77,7 @@ export async function POST(request: Request, context: Context) {
 export async function DELETE(request: Request, context: Context) {
   const event = await eventForOrganizer(context);
   if (!event) return json({ error: 'Acesso reservado à organização.' }, 403);
-  const body = await request.json().catch(() => null);
+  const body = (await request.json().catch(() => null)) as Record<string, any> | null;
   if (!isGuestInvitationToken(body?.token)) return json({ error: 'Convite inválido.' }, 400);
   getDb().delete(guestInvitations).where(and(
     eq(guestInvitations.eventId, event.id), eq(guestInvitations.token, body.token),
