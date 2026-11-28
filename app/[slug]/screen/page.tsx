@@ -10,7 +10,7 @@ import {
   Sparkles, Maximize2, Minimize2, Calendar, MapPin, Clock,
   Heart, Award, Users, QrCode as QrCodeIcon, AlertTriangle,
   ChevronLeft, ChevronRight, RefreshCw, Volume2, VolumeX,
-  Trophy, Flame, CheckCircle, BarChart3, Cloud, MessageSquare, Radio
+  Trophy, Flame, CheckCircle, BarChart3, Cloud, MessageSquare
 } from 'lucide-react';
 import QRCode from 'qrcode';
 
@@ -949,14 +949,20 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                 <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-48 h-48 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
 
                 <blockquote className="font-serif italic text-2xl sm:text-4xl md:text-5xl font-medium text-white leading-relaxed tracking-wide drop-shadow-md">
-                  "{activeMessage?.text || currentQuote?.quote || event.description || event.title}"
+                  "{activeMessage?.text || settings.broadcastTicker || currentQuote?.quote || event.description || event.title}"
                 </blockquote>
 
-                {(activeMessage?.category || currentQuote?.author || event.hostName) && (
+                {(activeMessage?.category || (settings.broadcastTicker && !activeMessage) || currentQuote?.author || event.hostName) && (
                   <div className="mt-8 pt-6 border-t border-white/10 flex items-center justify-center gap-3">
                     <span className="h-0.5 w-8 bg-amber-400/60" />
                     <p className="text-base sm:text-xl font-bold tracking-widest text-amber-300 uppercase">
-                      {activeMessage ? (activeMessage.category === 'honra' ? 'Mesa de Honra' : activeMessage.category) : currentQuote?.author || event.hostName}
+                      {activeMessage
+                        ? activeMessage.category === 'honra'
+                          ? 'Mesa de Honra'
+                          : activeMessage.category
+                        : settings.broadcastTicker
+                        ? 'Organização do Evento'
+                        : currentQuote?.author || event.hostName}
                     </p>
                     <span className="h-0.5 w-8 bg-amber-400/60" />
                   </div>
@@ -965,18 +971,6 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
             </div>
           )}
         </section>
-
-        {/* Floating Broadcast Lower-Third Overlay (Non-disruptive, does not eat layout space) */}
-        {settings.broadcastTicker && (
-          <aside className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-4xl border border-amber-500/50 bg-black/90 backdrop-blur-xl px-6 py-3 rounded-2xl shadow-2xl flex items-center gap-4 animate-in fade-in slide-in-from-bottom-4 pointer-events-none">
-            <span className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-black uppercase bg-amber-500 text-slate-950 flex items-center gap-1.5 shadow">
-              <Radio size={13} className="animate-pulse" /> NOTÍCIA LIVE
-            </span>
-            <p className="flex-1 text-sm md:text-base font-bold text-amber-200 truncate tracking-wide">
-              {settings.broadcastTicker}
-            </p>
-          </aside>
-        )}
       </div>
     </div>
   );

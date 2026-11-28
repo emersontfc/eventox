@@ -319,7 +319,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           tickerSender: 'Organização',
         }),
       });
-      showToast('📢 Ticker dourado transmitido no rodapé do ecrã!');
+      showToast('✨ Mensagem projetada na tela do evento!');
       setTickerInput('');
       loadStudioState();
     } catch (e: any) {
@@ -334,7 +334,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'clear-ticker' }),
       });
-      showToast('Ticker removido do ecrã.');
+      showToast('Mensagem removida da tela.');
       loadStudioState();
     } catch (e: any) {
       setError(e.message);
@@ -679,33 +679,33 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               </div>
             </div>
 
-            {/* Breaking News Ticker Dispatcher */}
+            {/* Direct Screen Announcement / Tribute Dispatcher */}
             <div className="rounded-2xl bg-slate-900 border border-white/10 p-4">
               <h4 className="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-2 flex items-center justify-between">
-                <span>Mensagem no rodapé</span>
+                <span>Aviso / Mensagem no Palco (Ecrã)</span>
                 {tickerText && (
                   <button
                     onClick={handleClearTicker}
                     className="text-[10px] text-rose-400 hover:underline cursor-pointer"
                   >
-                    Limpar Ticker Atual
+                    Limpar Mensagem Atual
                   </button>
                 )}
               </h4>
               <form onSubmit={handleSendTicker} className="studio-inline-form">
                 <input
                   type="text"
-                  aria-label="Mensagem no rodapé"
+                  aria-label="Mensagem no ecrã"
                   value={tickerInput}
                   onChange={(e) => setTickerInput(e.target.value)}
-                  placeholder="Ex: Jantar servido na Sala Principal · Brinde com os noivos às 21h..."
+                  placeholder="Ex: Todos os convidados para o brinde de honra · Boas-vindas ao formando..."
                   className="flex-1 rounded-xl bg-slate-950 border border-white/15 px-4 py-2 text-xs text-white placeholder-neutral-500"
                 />
                 <button
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Transmitir
+                  Projetar
                 </button>
               </form>
             </div>
