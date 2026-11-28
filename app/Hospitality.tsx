@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown, ArrowUp, Check, ClipboardList, ExternalLink, GlassWater,
   Minus, Music2, Package, Play, Plus, Search, Trash2, UtensilsCrossed,
-  X, Sandwich, Salad, CakeSlice, Wine, List, Eye, EyeOff, Pencil, Sparkles
+  X, Sandwich, Salad, CakeSlice, Wine, List, Eye, EyeOff, Pencil, Sparkles, User
 } from 'lucide-react';
 import { menuCategories, menuGroups, menuCategory, type MenuCategory } from '../lib/menu-categories';
 import EmbeddedMusicPlayer from '../components/EmbeddedMusicPlayer';
@@ -22,6 +22,8 @@ type Item = {
 type Order = {
   id: number;
   tableId: number;
+  guestId?: number | null;
+  guestName?: string;
   itemId: number;
   quantity: number;
   status: string;
@@ -36,7 +38,14 @@ type Song = {
   position: number;
   status: string;
 };
-type Payload = { items: Item[]; orders: Order[]; songs: Song[] };
+type GuestSummary = {
+  id: number;
+  name: string;
+  tableId: number;
+  seat: number;
+  status?: string;
+};
+type Payload = { items: Item[]; orders: Order[]; songs: Song[]; guests?: GuestSummary[] };
 
 const categoryIcons = {
   entrada: Salad, prato_principal: UtensilsCrossed, salgado: Sandwich,
@@ -61,14 +70,16 @@ export default function Hospitality({
   mode,
   initialOrderFilter = 'ativos',
   tables,
+  guests: propGuests,
   slug = 'emerson',
 }: {
   mode: 'menu' | 'orders' | 'playlist';
   initialOrderFilter?: string;
   tables: Table[];
+  guests?: GuestSummary[];
   slug?: string;
 }) {
-  const [data, setData] = useState<Payload>({ items: [], orders: [], songs: [] });
+  const [data, setData] = useState<Payload>({ items: [], orders: [], songs: [], guests: [] });
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -78,12 +89,24 @@ export default function Hospitality({
   const [category, setCategory] = useState<MenuCategory | 'todos'>('todos');
   const [search, setSearch] = useState('');
   const [visibility, setVisibility] = useState('todos');
-  const [orderTable, setOrderTable] = useState(1);
+  const [orderTable, setOrderTable] = useState(tables[0]?.id ?? 1);
+  const [orderGuestId, setOrderGuestId] = useState<number>(0);
+  const [orderCustomGuest, setOrderCustomGuest] = useState<string>('');
   const [orderItem, setOrderItem] = useState(0);
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState('');
   const [orderFilter, setOrderFilter] = useState(initialOrderFilter);
   const [activePlayingSong, setActivePlayingSong] = useState<Song | null>(null);
+
+  const allGuests = useMemo(() => {
+    if (data.guests && data.guests.length > 0) return data.guests;
+    if (propGuests && propGuests.length > 0) return propGuests;
+    return [];
+  }, [data.guests, propGuests]);
+
+  const tableGuests = useMemo(() => {
+    return allGuests.filter((g) => g.tableId === orderTable);
+  }, [allGuests, orderTable]);
 
   const load = async () => {
     const res = await fetch('/api/hospitality?slug=' + encodeURIComponent(slug), { cache: 'no-store' });
@@ -381,10 +404,16 @@ export default function Hospitality({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  const selectedG = tableGuests.find((g) => g.id === orderGuestId);
+                  const guestName = orderGuestId === -1 ? orderCustomGuest.trim() : (selectedG?.name || '');
+                  const guestId = orderGuestId > 0 ? orderGuestId : null;
+
                   if (
                     await act({
                       action: 'order-create',
                       tableId: orderTable,
+                      guestId,
+                      guestName,
                       itemId: orderItem,
                       quantity: qty,
                       note,
@@ -392,19 +421,74 @@ export default function Hospitality({
                   ) {
                     setQty(1);
                     setNote('');
+                    setOrderGuestId(0);
+                    setOrderCustomGuest('');
                   }
                 }}
               >
-                <label className="field">
-                  Mesa
-                  <select value={orderTable} onChange={(e) => setOrderTable(+e.target.value)}>
-                    {tables.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        Mesa {t.id} — {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+                  <label className="field">
+                    <span>Mesa / Localização</span>
+                    <select
+                      value={orderTable}
+                      onChange={(e) => {
+                        setOrderTable(+e.target.value);
+                        setOrderGuestId(0);
+                        setOrderCustomGuest('');
+                      }}
+                    >
+                      {tables.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          Mesa {t.id} — {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span>Quem pediu? (Convidado na mesa)</span>
+                    <select
+                      value={orderGuestId}
+                      onChange={(e) => {
+                        const val = +e.target.value;
+                        setOrderGuestId(val);
+                        if (val > 0) {
+                          const found = tableGuests.find((g) => g.id === val);
+                          if (found) setOrderCustomGuest(found.name);
+                        } else if (val === 0) {
+                          setOrderCustomGuest('');
+                        }
+                      }}
+                    >
+                      <option value={0}>Toda a mesa / Não especificado</option>
+                      {tableGuests.length > 0 ? (
+                        <optgroup label={`Convidados sentados na Mesa ${orderTable}`}>
+                          {tableGuests.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              👤 {g.name} {g.seat ? `(Lugar ${g.seat})` : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : (
+                        <option disabled value={-99}>(Sem convidados atribuídos nesta mesa)</option>
+                      )}
+                      <option value={-1}>✏️ Outro convidado / Nome manual…</option>
+                    </select>
+                  </label>
+                </div>
+
+                {orderGuestId === -1 && (
+                  <label className="field">
+                    <span>Nome do Convidado / Acompanhante</span>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex.: Dra. Albertina Matusse, Acompanhante..."
+                      value={orderCustomGuest}
+                      onChange={(e) => setOrderCustomGuest(e.target.value)}
+                    />
+                  </label>
+                )}
 
                 <label className="field">
                   Item do Cardápio (Comida ou Bebida)
@@ -464,48 +548,68 @@ export default function Hospitality({
                 </select>
               </div>
 
-              {ordered.map((o) => (
-                <article className="h-order" key={o.id}>
-                  <div className="h-order-id">
-                    <strong>#{String(o.id).padStart(3, '0')}</strong>
-                    <small>
-                      {new Date(o.createdAt).toLocaleString('pt-PT', {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                        timeZone: 'Africa/Maputo',
-                      })}
-                    </small>
-                  </div>
-                  <div className="h-order-body">
-                    <strong>
-                      {nameOf(o.itemId)} <span>× {o.quantity}</span>
-                    </strong>
-                    <p>
-                      Mesa {o.tableId} · {tableOf(o.tableId)}
-                    </p>
-                    {o.note && <small>“{o.note}”</small>}
-                  </div>
-                  <div className="h-order-control">
-                    <span className={'h-status ' + o.status}>{orderStatus[o.status]}</span>
-                    <select
-                      aria-label={`Estado do pedido ${o.id}`}
-                      value={o.status}
-                      disabled={busy || o.status === 'cancelado'}
-                      onChange={(e) => act({ action: 'order-status', id: o.id, status: e.target.value })}
-                    >
-                      {Object.entries(orderStatus).map(([k, v]) => (
-                        <option
-                          key={k}
-                          value={k}
-                          disabled={o.status === 'entregue' && k === 'cancelado'}
-                        >
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </article>
-              ))}
+              {ordered.map((o) => {
+                const guestDisplay = o.guestName || allGuests.find((g) => g.id === o.guestId)?.name;
+                return (
+                  <article className="h-order" key={o.id}>
+                    <div className="h-order-id">
+                      <strong>#{String(o.id).padStart(3, '0')}</strong>
+                      <small>
+                        {new Date(o.createdAt).toLocaleString('pt-PT', {
+                          dateStyle: 'short',
+                          timeStyle: 'short',
+                          timeZone: 'Africa/Maputo',
+                        })}
+                      </small>
+                    </div>
+                    <div className="h-order-body">
+                      <strong>
+                        {nameOf(o.itemId)} <span>× {o.quantity}</span>
+                      </strong>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', margin: '6px 0 4px' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#f5eff0', color: '#593843', padding: '3px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 600 }}>
+                          📍 Mesa {o.tableId} · {tableOf(o.tableId)}
+                        </span>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          background: guestDisplay ? '#fef3c7' : '#f1f5f9',
+                          color: guestDisplay ? '#92400e' : '#64748b',
+                          border: guestDisplay ? '1px solid #fde68a' : '1px solid #e2e8f0',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 600
+                        }}>
+                          <User size={12} style={{ color: guestDisplay ? '#d97706' : '#94a3b8' }} />
+                          <span>{guestDisplay ? `Pedido por: ${guestDisplay}` : 'Convidado da mesa (geral)'}</span>
+                        </span>
+                      </div>
+                      {o.note && <small style={{ display: 'block', marginTop: '4px' }}>“{o.note}”</small>}
+                    </div>
+                    <div className="h-order-control">
+                      <span className={'h-status ' + o.status}>{orderStatus[o.status]}</span>
+                      <select
+                        aria-label={`Estado do pedido ${o.id}`}
+                        value={o.status}
+                        disabled={busy || o.status === 'cancelado'}
+                        onChange={(e) => act({ action: 'order-status', id: o.id, status: e.target.value })}
+                      >
+                        {Object.entries(orderStatus).map(([k, v]) => (
+                          <option
+                            key={k}
+                            value={k}
+                            disabled={o.status === 'entregue' && k === 'cancelado'}
+                          >
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </article>
+                );
+              })}
 
               {!ordered.length && (
                 <Empty

@@ -126,6 +126,8 @@ export const orders = sqliteTable('orders', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   eventId: integer('event_id').notNull().default(1).references(() => events.id),
   tableId: integer('table_id').notNull().references(() => guestTables.id),
+  guestId: integer('guest_id').references(() => guests.id),
+  guestName: text('guest_name').notNull().default(''),
   itemId: integer('item_id').notNull().references(() => menuItems.id),
   quantity: integer('quantity').notNull(),
   status: text('status').notNull().default('pendente'),

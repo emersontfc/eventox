@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { getEventMembershipContext } from '../../../lib/auth';
 import { hasPermission } from '../../../lib/permissions';
 import { getDb } from '../../../db';
-import { menuItems, orders, playlist, guestTables } from '../../../db/schema';
+import { menuItems, orders, playlist, guestTables, guests } from '../../../db/schema';
 import { and, eq, gte, sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
@@ -29,12 +29,19 @@ export async function GET(req: Request) {
     const hospitality = can('hospitality:view');
     const music = can('playlist:view');
     if (!hospitality && !music) return fail('Sem permissão para consultar o serviço.', 403);
-    const [items, requests, songs] = await Promise.all([
+    const [items, requests, songs, guestList] = await Promise.all([
       hospitality ? db.select().from(menuItems).where(eq(menuItems.eventId, eventId)) : [],
       hospitality ? db.select().from(orders).where(eq(orders.eventId, eventId)) : [],
       music ? db.select().from(playlist).where(eq(playlist.eventId, eventId)) : [],
+      hospitality ? db.select({
+        id: guests.id,
+        name: guests.name,
+        tableId: guests.tableId,
+        seat: guests.seat,
+        status: guests.status,
+      }).from(guests).where(eq(guests.eventId, eventId)) : [],
     ]);
-    return NextResponse.json({ items, orders: requests, songs });
+    return NextResponse.json({ items, orders: requests, songs, guests: guestList });
   } catch {
     return fail('Não foi possível carregar o serviço.', 500);
   }
@@ -147,12 +154,33 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, count: galaDefaults.length });
     } else if (action === 'order-create') {
       const tableId = idOf(body.tableId), itemId = idOf(body.itemId), quantity = idOf(body.quantity);
+      let guestId = idOf(body.guestId);
+      let guestName = clean(body.guestName, 120);
+
       if (!validId(tableId) || !validId(itemId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) return fail('Mesa, produto ou quantidade inválidos.');
       const [table] = await db.select({ id: guestTables.id }).from(guestTables).where(and(eq(guestTables.id, tableId), eq(guestTables.eventId, eventId)));
       if (!table) return fail('Mesa inexistente neste evento.');
+
+      if (validId(guestId)) {
+        const [g] = await db.select({ name: guests.name }).from(guests).where(and(eq(guests.id, guestId), eq(guests.eventId, eventId)));
+        if (g?.name) {
+          guestName = g.name;
+        }
+      }
+
       const update = await db.update(menuItems).set({ stock: sql`${menuItems.stock} - ${quantity}` }).where(and(eq(menuItems.id, itemId), eq(menuItems.eventId, eventId), eq(menuItems.available, true), gte(menuItems.stock, quantity))).returning({ id: menuItems.id });
       if (!update.length) return fail('Stock insuficiente ou produto indisponível.');
-      await db.insert(orders).values({ eventId, tableId, itemId, quantity, status: 'pendente', note: clean(body.note, 300), createdAt: new Date().toISOString() });
+      await db.insert(orders).values({
+        eventId,
+        tableId,
+        guestId: validId(guestId) ? guestId : null,
+        guestName: guestName || '',
+        itemId,
+        quantity,
+        status: 'pendente',
+        note: clean(body.note, 300),
+        createdAt: new Date().toISOString()
+      });
     } else if (action === 'order-status') {
       const id = idOf(body.id), status = clean(body.status, 20);
       if (!validId(id) || !['pendente', 'preparacao', 'entregue', 'cancelado'].includes(status)) return fail('Estado inválido.');

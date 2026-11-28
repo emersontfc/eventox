@@ -413,7 +413,7 @@ export default function AdminDashboard({
           {loading && <div className="loading">A carregar os dados do evento…</div>}
 
           {(['menu', 'orders', 'playlist'].includes(tab)) && (
-            <Hospitality key={`${tab}:${orderFilter}`} initialOrderFilter={orderFilter} mode={tab as 'menu' | 'orders' | 'playlist'} tables={data.tables} slug={slug} />
+            <Hospitality key={`${tab}:${orderFilter}`} initialOrderFilter={orderFilter} mode={tab as 'menu' | 'orders' | 'playlist'} tables={data.tables} guests={data.guests} slug={slug} />
           )}
 
           {tab === 'committee' && <Committee slug={slug} />}
