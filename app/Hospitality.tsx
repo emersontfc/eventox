@@ -105,7 +105,11 @@ export default function Hospitality({
   }, [data.guests, propGuests]);
 
   const tableGuests = useMemo(() => {
-    return allGuests.filter((g) => g.tableId === orderTable);
+    return allGuests.filter((g) => Number(g.tableId) === Number(orderTable));
+  }, [allGuests, orderTable]);
+
+  const otherGuests = useMemo(() => {
+    return allGuests.filter((g) => Number(g.tableId) !== Number(orderTable));
   }, [allGuests, orderTable]);
 
   const load = async () => {
@@ -404,8 +408,8 @@ export default function Hospitality({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  const selectedG = tableGuests.find((g) => g.id === orderGuestId);
-                  const guestName = orderGuestId === -1 ? orderCustomGuest.trim() : (selectedG?.name || '');
+                  const selectedG = allGuests.find((g) => g.id === orderGuestId);
+                  const guestName = orderGuestId === -1 ? orderCustomGuest.trim() : (selectedG?.name || orderCustomGuest.trim());
                   const guestId = orderGuestId > 0 ? orderGuestId : null;
 
                   if (
@@ -446,36 +450,89 @@ export default function Hospitality({
                   </label>
 
                   <label className="field">
-                    <span>Quem pediu? (Convidado na mesa)</span>
+                    <span>Quem pediu? (Convidado)</span>
                     <select
                       value={orderGuestId}
                       onChange={(e) => {
                         const val = +e.target.value;
                         setOrderGuestId(val);
                         if (val > 0) {
-                          const found = tableGuests.find((g) => g.id === val);
-                          if (found) setOrderCustomGuest(found.name);
+                          const found = allGuests.find((g) => g.id === val);
+                          if (found) {
+                            setOrderCustomGuest(found.name);
+                            if (found.tableId && Number(found.tableId) !== Number(orderTable)) {
+                              setOrderTable(Number(found.tableId));
+                            }
+                          }
                         } else if (val === 0) {
                           setOrderCustomGuest('');
                         }
                       }}
                     >
                       <option value={0}>Toda a mesa / Não especificado</option>
-                      {tableGuests.length > 0 ? (
-                        <optgroup label={`Convidados sentados na Mesa ${orderTable}`}>
+                      {tableGuests.length > 0 && (
+                        <optgroup label={`⭐ Convidados da Mesa ${orderTable}`}>
                           {tableGuests.map((g) => (
                             <option key={g.id} value={g.id}>
                               👤 {g.name} {g.seat ? `(Lugar ${g.seat})` : ''}
                             </option>
                           ))}
                         </optgroup>
-                      ) : (
-                        <option disabled value={-99}>(Sem convidados atribuídos nesta mesa)</option>
+                      )}
+                      {otherGuests.length > 0 && (
+                        <optgroup label="👥 Todos os outros convidados do evento">
+                          {otherGuests.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              👤 {g.name} (Mesa {g.tableId || '—'})
+                            </option>
+                          ))}
+                        </optgroup>
                       )}
                       <option value={-1}>✏️ Outro convidado / Nome manual…</option>
                     </select>
                   </label>
                 </div>
+
+                {tableGuests.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '-6px', alignItems: 'center' }}>
+                    <small style={{ fontSize: '11px', color: '#826f75', fontWeight: 600 }}>Atalho rápido:</small>
+                    {tableGuests.map((g) => {
+                      const isSel = orderGuestId === g.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            if (isSel) {
+                              setOrderGuestId(0);
+                              setOrderCustomGuest('');
+                            } else {
+                              setOrderGuestId(g.id);
+                              setOrderCustomGuest(g.name);
+                            }
+                          }}
+                          style={{
+                            background: isSel ? '#8a3a54' : '#f5eef0',
+                            color: isSel ? '#fff' : '#492a37',
+                            border: isSel ? '1px solid #732a41' : '1px solid #e5d7db',
+                            borderRadius: '16px',
+                            padding: '3px 10px',
+                            fontSize: '11px',
+                            fontWeight: isSel ? 700 : 500,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          <User size={11} />
+                          {g.name} {g.seat ? `(${g.seat})` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {orderGuestId === -1 && (
                   <label className="field">
@@ -486,7 +543,13 @@ export default function Hospitality({
                       placeholder="Ex.: Dra. Albertina Matusse, Acompanhante..."
                       value={orderCustomGuest}
                       onChange={(e) => setOrderCustomGuest(e.target.value)}
+                      list="guest-names-datalist"
                     />
+                    <datalist id="guest-names-datalist">
+                      {allGuests.map((g) => (
+                        <option key={g.id} value={g.name} />
+                      ))}
+                    </datalist>
                   </label>
                 )}
 

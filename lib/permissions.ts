@@ -74,6 +74,7 @@ export const ROLE_DEFINITIONS: Record<EventRole, RoleDefinition> = {
       'hospitality:stock:update',
       'hospitality:menu:manage',
       'tables:view',
+      'guests:view',
     ],
   },
   audiovisual: {

@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     const [tables, people, prefs, orderSummary] = await Promise.all([
       can('tables:view') || can('guests:view') || can('hospitality:view')
         ? db.select().from(guestTables).where(eq(guestTables.eventId, eventId)) : [],
-      can('guests:view') ? db.select().from(guests).where(eq(guests.eventId, eventId)) : [],
+      can('guests:view') || can('hospitality:view') ? db.select().from(guests).where(eq(guests.eventId, eventId)) : [],
       can('event:manage') ? db.select().from(settings).where(notLike(settings.key, 'event-program:%')) : [],
       can('hospitality:view') ? db.select({ total: count() }).from(orders)
         .where(and(eq(orders.eventId, eventId), eq(orders.status, 'pendente'))) : [],
