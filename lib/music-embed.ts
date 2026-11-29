@@ -14,7 +14,7 @@ export function parseMusicEmbed(url?: string | null, searchFallback?: string | n
     if (ytMatch && ytMatch[1]) {
       return {
         type: 'youtube',
-        embedUrl: `https://www.youtube-nocookie.com/embed/${ytMatch[1]}?autoplay=1&rel=0`,
+        embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`,
         sourceLabel: 'YouTube',
       };
     }
@@ -47,15 +47,6 @@ export function parseMusicEmbed(url?: string | null, searchFallback?: string | n
         sourceLabel: 'SoundCloud',
       };
     }
-  }
-
-  // 5. Search fallback on YouTube if song title/artist given
-  if (searchFallback && searchFallback.trim().length > 1) {
-    return {
-      type: 'youtube-search',
-      embedUrl: `https://www.youtube-nocookie.com/embed?listType=search&list=${encodeURIComponent(searchFallback.trim())}&autoplay=1`,
-      sourceLabel: 'YouTube Search',
-    };
   }
 
   return null;

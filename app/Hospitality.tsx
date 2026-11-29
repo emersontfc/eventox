@@ -1013,13 +1013,21 @@ export default function Hospitality({
                           className="primary h-music-add-btn"
                           disabled={busy}
                           onClick={async () => {
+                            let resolvedUrl = track.previewUrl || '';
+                            try {
+                              const r = await fetch(`/api/music/resolve?q=${encodeURIComponent(`${track.title} ${track.artist}`)}`, { cache: 'no-store' });
+                              if (r.ok) {
+                                const info = (await r.json()) as { url?: string };
+                                if (info.url) resolvedUrl = info.url;
+                              }
+                            } catch {}
                             if (
                               await act({
                                 action: 'song-save',
                                 id: 0,
                                 title: track.title,
                                 artist: track.artist,
-                                url: '',
+                                url: resolvedUrl,
                               })
                             ) {
                               setSongEdit(null);

@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Music2, X, ChevronUp, ChevronDown, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Music2, X, ChevronUp, ChevronDown, CheckCircle2, ExternalLink } from 'lucide-react';
 import { parseMusicEmbed, EmbedInfo } from '../lib/music-embed';
 
 export interface PlayingSong {
@@ -28,15 +28,50 @@ export default function EmbeddedMusicPlayer({
   mode = 'docked',
 }: EmbeddedMusicPlayerProps) {
   const [isExpanded, setIsExpanded] = useState(true);
+  const [resolvedEmbed, setResolvedEmbed] = useState<EmbedInfo | null>(null);
+  const [resolving, setResolving] = useState(false);
+
+  const directEmbed: EmbedInfo | null = song ? parseMusicEmbed(song.url) : null;
+
+  useEffect(() => {
+    setResolvedEmbed(null);
+    if (!song || directEmbed) {
+      setResolving(false);
+      return;
+    }
+
+    const query = `${song.title} ${song.artist || ''}`.trim();
+    if (query.length < 2) return;
+
+    let cancelled = false;
+    setResolving(true);
+    fetch(`/api/music/resolve?q=${encodeURIComponent(query)}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw: unknown) => {
+        if (cancelled) return;
+        const data = raw as { type?: EmbedInfo['type']; embedUrl?: string; sourceLabel?: string } | null;
+        if (data?.embedUrl && data.type) {
+          setResolvedEmbed({
+            type: data.type,
+            embedUrl: data.embedUrl,
+            sourceLabel: data.sourceLabel || 'YouTube',
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setResolving(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [song?.id, song?.title, song?.artist, song?.url, directEmbed]);
 
   if (!song) return null;
 
-  const embedInfo: EmbedInfo | null = parseMusicEmbed(
-    song.url,
-    `${song.title} ${song.artist || ''}`
-  );
-
-  if (!embedInfo) return null;
+  const embedInfo: EmbedInfo | null = directEmbed || resolvedEmbed;
+  const fallbackSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${song.title} ${song.artist || ''}`.trim())}`;
 
   // INLINE MODE: Mounted directly into the container
   if (mode === 'inline') {
@@ -49,7 +84,7 @@ export default function EmbeddedMusicPlayer({
             </div>
             <div>
               <h4 className="text-sm font-semibold text-white tracking-wide">{song.title}</h4>
-              <p className="text-xs text-amber-200/70">{song.artist || 'Música da Celebração'} · <span className="text-amber-400 font-medium">{embedInfo.sourceLabel}</span></p>
+              <p className="text-xs text-amber-200/70">{song.artist || 'Música da Celebração'} · <span className="text-amber-400 font-medium">{embedInfo?.sourceLabel || (resolving ? 'A localizar…' : 'YouTube')}</span></p>
             </div>
           </div>
           <button
@@ -62,7 +97,21 @@ export default function EmbeddedMusicPlayer({
         </div>
 
         <div className="mt-3 overflow-hidden rounded-xl bg-black">
-          {embedInfo.type === 'audio' ? (
+          {!embedInfo ? (
+            <div className="p-6 text-center text-xs text-neutral-300 space-y-2">
+              <p>{resolving ? 'A localizar vídeo disponível…' : 'Não foi possível incorporar o vídeo automaticamente.'}</p>
+              {!resolving && (
+                <a
+                  href={fallbackSearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-amber-400 underline"
+                >
+                  <ExternalLink size={13} /> Abrir no YouTube
+                </a>
+              )}
+            </div>
+          ) : embedInfo.type === 'audio' ? (
             <div className="p-4">
               <audio controls autoPlay src={embedInfo.embedUrl} className="w-full" />
             </div>
@@ -99,7 +148,7 @@ export default function EmbeddedMusicPlayer({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-[9px] font-bold uppercase tracking-wider text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20 shrink-0">
-                  {embedInfo.sourceLabel}
+                  {embedInfo?.sourceLabel || (resolving ? 'A procurar' : 'YouTube')}
                 </span>
                 <h4 className="text-xs sm:text-sm font-bold text-white truncate">{song.title}</h4>
               </div>
@@ -123,7 +172,7 @@ export default function EmbeddedMusicPlayer({
                 <span className="hidden sm:inline">{isPlayed ? 'Tocada' : 'Marcar tocada'}</span>
               </button>
             )}
-            {embedInfo.type !== 'audio' && (
+            {embedInfo && embedInfo.type !== 'audio' && (
               <button
                 onClick={() => setIsExpanded(!isExpanded)}
                 className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 transition cursor-pointer"
@@ -145,7 +194,21 @@ export default function EmbeddedMusicPlayer({
 
         {/* Expandable Player Stage (compact height so it never blocks controls) */}
         <div className={isExpanded ? 'border-t border-white/10 bg-black' : 'h-0 overflow-hidden'}>
-          {embedInfo.type === 'audio' ? (
+          {!embedInfo ? (
+            <div className="p-4 text-center text-xs text-neutral-300 space-y-2">
+              <p>{resolving ? 'A localizar vídeo disponível…' : 'Vídeo indisponível para incorporação direta.'}</p>
+              {!resolving && (
+                <a
+                  href={fallbackSearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-amber-400 underline"
+                >
+                  <ExternalLink size={13} /> Abrir no YouTube
+                </a>
+              )}
+            </div>
+          ) : embedInfo.type === 'audio' ? (
             <div className="p-2.5">
               <audio controls autoPlay src={embedInfo.embedUrl} className="w-full h-9" />
             </div>
