@@ -629,13 +629,12 @@ export default function AdminDashboard({
                   <h1>Mesas e lugares</h1>
                   {can('guests:edit') && <p>Seleciona um convidado e depois o lugar de destino. No computador, também podes arrastar.</p>}
                 </div>
-                <div className="row gap-2">
+                <div className="tables-head-actions">
                   {data.tables.length > 0 && (
                     <a
                       href={`/api/events/${encodeURIComponent(slug)}/table-cards`}
                       download
-                      className="ghost inline-flex items-center gap-1.5"
-                      style={{ textDecoration: 'none' }}
+                      className="outline"
                     >
                       <QrCode size={16} /> Cartões QR (PDF)
                     </a>
@@ -647,6 +646,29 @@ export default function AdminDashboard({
                   )}
                 </div>
               </div>
+              {data.tables.length > 0 && (
+                <div className="table-cards-banner">
+                  <div className="table-cards-info">
+                    <div className="table-cards-icon">
+                      <QrCode size={20} />
+                    </div>
+                    <div>
+                      <strong>Cartões de Mesa Prontos a Imprimir</strong>
+                      <p>
+                        {data.tables.length} {data.tables.length === 1 ? 'mesa' : 'mesas'} ·{' '}
+                        {Math.ceil(data.tables.length / 2)} {Math.ceil(data.tables.length / 2) === 1 ? 'folha A4' : 'folhas A4'} com QR direto para Cardápio e Quiz/Votações.
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href={`/api/events/${encodeURIComponent(slug)}/table-cards`}
+                    download
+                    className="outline table-cards-download"
+                  >
+                    <Download size={15} /> Descarregar PDF
+                  </a>
+                </div>
+              )}
               {!hasMesaHonra && can('tables:create') && (
                 <div className="mesa-honra-banner">
                   <strong>Mesa de honra</strong>
