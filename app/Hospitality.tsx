@@ -98,6 +98,36 @@ export default function Hospitality({
   const [orderFilter, setOrderFilter] = useState(initialOrderFilter);
   const [selectedTableFilter, setSelectedTableFilter] = useState<number>(0);
   const [activePlayingSong, setActivePlayingSong] = useState<Song | null>(null);
+  const [musicSearchQuery, setMusicSearchQuery] = useState('');
+  const [musicSearchResults, setMusicSearchResults] = useState<Array<{
+    id: number;
+    title: string;
+    artist: string;
+    album?: string;
+    artwork?: string;
+    previewUrl?: string;
+  }>>([]);
+  const [searchingMusic, setSearchingMusic] = useState(false);
+
+  const runMusicSearch = async (queryText: string) => {
+    const q = queryText.trim();
+    if (q.length < 2) {
+      setMusicSearchResults([]);
+      return;
+    }
+    setSearchingMusic(true);
+    try {
+      const res = await fetch(`/api/music/search?q=${encodeURIComponent(q)}`, { cache: 'no-store' });
+      if (res.ok) {
+        const json = (await res.json()) as { results?: typeof musicSearchResults };
+        setMusicSearchResults(json.results || []);
+      }
+    } catch {
+      setMusicSearchResults([]);
+    } finally {
+      setSearchingMusic(false);
+    }
+  };
 
   const allGuests = useMemo(() => {
     if (data.guests && data.guests.length > 0) return data.guests;
@@ -719,18 +749,28 @@ export default function Hospitality({
 
           <div className="h-music-banner">
             <Music2 size={31} />
-            <div>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <span className="overline">A NOSSA BANDA SONORA</span>
               <h2>Os momentos especiais merecem a música certa.</h2>
               <p>
                 {data.songs.length} músicas na lista · {data.songs.filter((s) => s.status === 'tocada').length} já tocadas
               </p>
+              {data.songs.length > 0 && (
+                <div className="h-playlist-progress" aria-label="Progresso da playlist">
+                  <div
+                    className="h-playlist-progress-fill"
+                    style={{
+                      width: `${Math.round((data.songs.filter((s) => s.status === 'tocada').length / data.songs.length) * 100)}%`,
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="h-song-list">
+          <div className="h-song-list" style={{ paddingBottom: activePlayingSong ? '110px' : undefined }}>
             {sortedSongs.map((s, i) => (
-              <article className="h-song" key={s.id}>
+              <article className={`h-song${s.status === 'tocada' ? ' tocada' : ''}`} key={s.id}>
                 <span className="h-song-no">{String(i + 1).padStart(2, '0')}</span>
                 <span className="h-song-icon">
                   <Music2 size={19} />
@@ -740,7 +780,7 @@ export default function Hospitality({
                   <small>{s.artist || 'Artista não indicado'}</small>
                 </div>
                 <span className={'h-song-status ' + s.status}>
-                  {s.status === 'fila' ? 'Na fila' : s.status === 'tocando' ? 'A tocar' : 'Já tocou'}
+                  {s.status === 'fila' ? 'Na fila' : s.status === 'tocando' ? 'A tocar' : '✓ Já tocou'}
                 </span>
                 <div className="h-song-actions">
                   <button
@@ -822,6 +862,11 @@ export default function Hospitality({
                     {s.status === 'tocada' ? 'Voltar à fila' : 'Marcar como tocada'}
                   </button>
                 </div>
+                {s.status === 'tocada' && (
+                  <div className="h-song-played-bar" title="Música já tocada">
+                    <div className="h-song-played-bar-fill" />
+                  </div>
+                )}
               </article>
             ))}
           </div>
@@ -895,7 +940,11 @@ export default function Hospitality({
         <div
           className="modal-cover"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setSongEdit(null);
+            if (e.target === e.currentTarget) {
+              setSongEdit(null);
+              setMusicSearchQuery('');
+              setMusicSearchResults([]);
+            }
           }}
         >
           <div className="modal compact">
@@ -904,15 +953,97 @@ export default function Hospitality({
                 <span className="overline">PLAYLIST</span>
                 <h2>{songEdit.id ? 'Editar música' : 'Adicionar música'}</h2>
               </div>
-              <button onClick={() => setSongEdit(null)}>
+              <button
+                onClick={() => {
+                  setSongEdit(null);
+                  setMusicSearchQuery('');
+                  setMusicSearchResults([]);
+                }}
+              >
                 <X />
               </button>
             </div>
+
+            {!songEdit.id && (
+              <div className="h-music-search-box">
+                <label className="field full" style={{ marginBottom: 8 }}>
+                  Pesquisar por nome ou artista (sem precisar de link)
+                  <div className="h-music-search-row">
+                    <input
+                      autoFocus
+                      type="text"
+                      value={musicSearchQuery}
+                      onChange={(e) => setMusicSearchQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void runMusicSearch(musicSearchQuery);
+                        }
+                      }}
+                      placeholder="Ex: Matias Damásio, Lizha James, Ed Sheeran…"
+                    />
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={searchingMusic || musicSearchQuery.trim().length < 2}
+                      onClick={() => void runMusicSearch(musicSearchQuery)}
+                    >
+                      <Search size={15} /> {searchingMusic ? 'A procurar…' : 'Pesquisar'}
+                    </button>
+                  </div>
+                </label>
+
+                {musicSearchResults.length > 0 && (
+                  <div className="h-music-results">
+                    {musicSearchResults.map((track) => (
+                      <div key={track.id} className="h-music-result-item">
+                        {track.artwork ? (
+                          <img src={track.artwork} alt={track.title} className="h-music-result-art" />
+                        ) : (
+                          <div className="h-music-result-art h-music-result-fallback">
+                            <Music2 size={16} />
+                          </div>
+                        )}
+                        <div className="h-music-result-copy">
+                          <strong>{track.title}</strong>
+                          <small>{track.artist}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="primary h-music-add-btn"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (
+                              await act({
+                                action: 'song-save',
+                                id: 0,
+                                title: track.title,
+                                artist: track.artist,
+                                url: '',
+                              })
+                            ) {
+                              setSongEdit(null);
+                              setMusicSearchQuery('');
+                              setMusicSearchResults([]);
+                            }
+                          }}
+                        >
+                          <Plus size={14} /> Adicionar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (await act({ action: 'song-save', ...songEdit })) {
                   setSongEdit(null);
+                  setMusicSearchQuery('');
+                  setMusicSearchResults([]);
                 }
               }}
               className="form-grid"
@@ -920,7 +1051,6 @@ export default function Hospitality({
               <label className="field full">
                 Título da música
                 <input
-                  autoFocus
                   required
                   value={songEdit.title}
                   onChange={(e) => setSongEdit({ ...songEdit, title: e.target.value })}
@@ -934,16 +1064,24 @@ export default function Hospitality({
                 />
               </label>
               <label className="field full">
-                Link (YouTube, Spotify, etc.)
+                Link (YouTube, Spotify, etc. — opcional)
                 <input
                   type="url"
                   value={songEdit.url}
                   onChange={(e) => setSongEdit({ ...songEdit, url: e.target.value })}
-                  placeholder="https://…"
+                  placeholder="Opcional — se vazio, reproduz pela pesquisa"
                 />
               </label>
               <div className="modal-actions full">
-                <button type="button" className="outline" onClick={() => setSongEdit(null)}>
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={() => {
+                    setSongEdit(null);
+                    setMusicSearchQuery('');
+                    setMusicSearchResults([]);
+                  }}
+                >
                   Cancelar
                 </button>
                 <button className="primary" disabled={busy}>
@@ -955,7 +1093,21 @@ export default function Hospitality({
         </div>
       )}
 
-      <EmbeddedMusicPlayer song={activePlayingSong} onClose={() => setActivePlayingSong(null)} />
+      <EmbeddedMusicPlayer
+        song={activePlayingSong}
+        isPlayed={activePlayingSong?.status === 'tocada'}
+        onMarkPlayed={
+          activePlayingSong
+            ? async () => {
+                const nextStatus = activePlayingSong.status === 'tocada' ? 'fila' : 'tocada';
+                if (await act({ action: 'song-status', id: activePlayingSong.id, status: nextStatus })) {
+                  setActivePlayingSong((prev) => (prev ? { ...prev, status: nextStatus } : null));
+                }
+              }
+            : undefined
+        }
+        onClose={() => setActivePlayingSong(null)}
+      />
     </div>
   );
 }
