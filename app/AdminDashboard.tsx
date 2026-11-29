@@ -629,11 +629,23 @@ export default function AdminDashboard({
                   <h1>Mesas e lugares</h1>
                   {can('guests:edit') && <p>Seleciona um convidado e depois o lugar de destino. No computador, também podes arrastar.</p>}
                 </div>
-                {can('tables:create') && (
-                  <button type="button" className="primary" onClick={() => setTableModal({ id: 0, name: '', capacity: 10 })}>
-                    <Plus size={16} /> Nova mesa
-                  </button>
-                )}
+                <div className="row gap-2">
+                  {data.tables.length > 0 && (
+                    <a
+                      href={`/api/events/${encodeURIComponent(slug)}/table-cards`}
+                      download
+                      className="ghost inline-flex items-center gap-1.5"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <QrCode size={16} /> Cartões QR (PDF)
+                    </a>
+                  )}
+                  {can('tables:create') && (
+                    <button type="button" className="primary" onClick={() => setTableModal({ id: 0, name: '', capacity: 10 })}>
+                      <Plus size={16} /> Nova mesa
+                    </button>
+                  )}
+                </div>
               </div>
               {!hasMesaHonra && can('tables:create') && (
                 <div className="mesa-honra-banner">
