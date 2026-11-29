@@ -132,6 +132,9 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [liveQuoteIndex, setLiveQuoteIndex] = useState(0);
   const [contentPage, setContentPage] = useState(0);
   const [previewMode, setPreviewMode] = useState(false);
+  const [welcomeOverlayGuest, setWelcomeOverlayGuest] = useState<ScreenData['recentArrivals'][number] | null>(null);
+  const knownArrivalIdsRef = useRef<Set<number> | null>(null);
+  const welcomeTimerRef = useRef<number | null>(null);
   const activeScene = screenData?.settings.activeSceneId;
 
   useEffect(() => {
@@ -226,6 +229,24 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       if (!res.ok) throw new Error('Falha ao carregar ecrã');
       const data: ScreenData = await res.json();
       if (controller.signal.aborted) return;
+
+      // Detect newly approved gate arrivals in real time (skip initial page load)
+      const arrivals = data.recentArrivals || [];
+      if (knownArrivalIdsRef.current === null) {
+        knownArrivalIdsRef.current = new Set(arrivals.map((g) => g.id));
+      } else {
+        const newlyArrived = arrivals.find((g) => !knownArrivalIdsRef.current!.has(g.id));
+        for (const g of arrivals) knownArrivalIdsRef.current.add(g.id);
+        if (newlyArrived) {
+          setWelcomeOverlayGuest(newlyArrived);
+          if (welcomeTimerRef.current) window.clearTimeout(welcomeTimerRef.current);
+          welcomeTimerRef.current = window.setTimeout(() => {
+            setWelcomeOverlayGuest(null);
+            welcomeTimerRef.current = null;
+          }, 6000);
+        }
+      }
+
       setScreenData(data);
       setError(null);
     } catch {
@@ -1109,6 +1130,33 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
             </div>
           )}
         </section>
+
+        {/* Instant 6s Gate Arrival Welcome Overlay (visible on any scene except arrivals) */}
+        {welcomeOverlayGuest && currentSceneType !== 'arrivals' && !previewMode && (
+          <aside
+            key={welcomeOverlayGuest.id}
+            className="fixed bottom-6 right-6 z-40 max-w-sm w-[calc(100%-3rem)] rounded-2xl bg-slate-950/90 border border-amber-400/60 shadow-2xl backdrop-blur-xl p-4 sm:p-5 text-left animate-in slide-in-from-right-8 fade-in duration-300"
+            aria-live="polite"
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-xl shrink-0">
+                ✨
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300 block">
+                  Bem-vindo(a) à Gala
+                </span>
+                <strong className="text-lg sm:text-xl font-serif font-bold text-white block truncate">
+                  {welcomeOverlayGuest.name}
+                </strong>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  🪑 {welcomeOverlayGuest.tableName || 'Mesa Reservada'}
+                  {welcomeOverlayGuest.seat ? ` · Lugar #${welcomeOverlayGuest.seat}` : ''}
+                </span>
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   );
