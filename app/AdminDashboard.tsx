@@ -737,6 +737,28 @@ export default function AdminDashboard({
                   <label className="field full">Descrição / Mensagem para os Convidados
                     <textarea rows={3} value={prefs.description || ''} onChange={e => setPrefs({ ...prefs, description: e.target.value })} placeholder="Uma mensagem que aparecerá no topo da página dos convidados..." />
                   </label>
+                  <label className="field full">Código de Traje (Dress Code)
+                    <input
+                      type="text"
+                      value={prefs.dressCode || ''}
+                      onChange={e => setPrefs({ ...prefs, dressCode: e.target.value })}
+                      placeholder="Ex.: Fato de Gala / Passeio Completo (Smoking, fato escuro ou vestido de festa longo)"
+                    />
+                    <small style={{ color: '#888', marginTop: '4px' }}>
+                      Aparece no portal público dos convidados na secção &quot;Detalhes Importantes &gt; Código de Traje&quot;.
+                    </small>
+                  </label>
+                  <label className="field full">Paleta de Cores Sugerida para o Traje
+                    <input
+                      type="text"
+                      value={prefs.dressCodeColors || ''}
+                      onChange={e => setPrefs({ ...prefs, dressCodeColors: e.target.value })}
+                      placeholder="Ex.: #5d1a2f, #d4af37, #1c1b1c, #f5efe8 ou Borgonha, Dourado, Preto, Creme"
+                    />
+                    <small style={{ color: '#888', marginTop: '4px' }}>
+                      Podes inserir cores em código hexadecimal (#hex) separadas por vírgula para exibir círculos coloridos, ou escrever os nomes das cores.
+                    </small>
+                  </label>
                   <label className="field full">Código de Acesso de Administração (PIN)
                     <input type="text" value={prefs.passcode || ''} onChange={e => setPrefs({ ...prefs, passcode: e.target.value })} placeholder="Ex.: 2026" />
                     <small style={{ color: '#888', marginTop: '4px' }}>Este código é necessário para entrar neste painel de administração.</small>

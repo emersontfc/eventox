@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../db';
-import { events, guestTables, guests, menuItems, playlist, galleryMedia, guestbookMessages, guestInvitations } from '../../../../db/schema';
+import { events, guestTables, guests, menuItems, playlist, galleryMedia, guestbookMessages, guestInvitations, settings } from '../../../../db/schema';
 import { eq, and, desc, sql, ne, notExists, or } from 'drizzle-orm';
 import { hasGuestInvitation } from '../../../../lib/guest-invitation-server';
 import { EVENT_THEMES } from '../../../../lib/event-themes';
@@ -55,6 +55,9 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       and(eq(galleryMedia.eventId, event.id), eq(galleryMedia.status, 'aprovado'))
     ).orderBy(desc(galleryMedia.featured), desc(galleryMedia.id)).limit(12);
 
+    const allSettings = await db.select().from(settings);
+    const settingsMap = Object.fromEntries(allSettings.map((s: any) => [s.key, s.value]));
+
     return NextResponse.json({
       event: {
         id: event.id,
@@ -65,7 +68,9 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         venue: event.venue,
         description: event.description,
         coverTheme: event.coverTheme,
-        photoAlbumUrl: event.photoAlbumUrl || '',
+        photoAlbumUrl: event.photoAlbumUrl || settingsMap.photoAlbumUrl || '',
+        dressCode: settingsMap.dressCode || '',
+        dressCodeColors: settingsMap.dressCodeColors || '',
         createdAt: event.createdAt,
       },
       stats: {

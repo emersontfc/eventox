@@ -31,6 +31,8 @@ interface EventData {
   description: string;
   coverTheme: string;
   photoAlbumUrl?: string | null;
+  dressCode?: string | null;
+  dressCodeColors?: string | null;
   createdAt: string;
 }
 
@@ -1003,16 +1005,35 @@ export default function EventClientView({
             <div className="info-card">
               <h3><Shirt size={20} /> Código de Traje (Dress Code)</h3>
               <p>
-                O traje para a celebração é <strong>Fato de Gala / Passeio Completo</strong> (Smoking, fato escuro com gravata ou vestido de festa longo).
+                {event.dressCode ? (
+                  event.dressCode
+                ) : (
+                  <>
+                    O traje para a celebração é <strong>Fato de Gala / Passeio Completo</strong> (Smoking, fato escuro com gravata ou vestido de festa longo).
+                  </>
+                )}
               </p>
               <div>
                 <strong style={{ fontSize: '11px', color: 'var(--portal-accent)', letterSpacing: '1.5px' }}>PALETA DE CORES SUGERIDA:</strong>
-                <div className="palette-circles">
-                  <div className="palette-dot" style={{ background: '#5d1a2f' }} title="Borgonha / Vinho" />
-                  <div className="palette-dot" style={{ background: '#d4af37' }} title="Dourado Champagne" />
-                  <div className="palette-dot" style={{ background: '#1c1b1c' }} title="Preto Noite" />
-                  <div className="palette-dot" style={{ background: '#f5efe8' }} title="Creme / Marfim" />
-                </div>
+                {event.dressCodeColors ? (
+                  event.dressCodeColors.includes('#') ? (
+                    <div className="palette-circles">
+                      {event.dressCodeColors.split(',').map((c, i) => {
+                        const trimmed = c.trim();
+                        return <div key={i} className="palette-dot" style={{ background: trimmed }} title={trimmed} />;
+                      })}
+                    </div>
+                  ) : (
+                    <p style={{ margin: '6px 0 0', fontSize: '0.85rem', color: '#e2e8f0', lineHeight: 1.5 }}>{event.dressCodeColors}</p>
+                  )
+                ) : (
+                  <div className="palette-circles">
+                    <div className="palette-dot" style={{ background: '#5d1a2f' }} title="Borgonha / Vinho" />
+                    <div className="palette-dot" style={{ background: '#d4af37' }} title="Dourado Champagne" />
+                    <div className="palette-dot" style={{ background: '#1c1b1c' }} title="Preto Noite" />
+                    <div className="palette-dot" style={{ background: '#f5efe8' }} title="Creme / Marfim" />
+                  </div>
+                )}
               </div>
             </div>
 

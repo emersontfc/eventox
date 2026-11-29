@@ -263,6 +263,8 @@ export async function POST(request: Request) {
 
       const settingsEntries: Record<string, string> = { eventDate, eventName, venue, hostName, description };
       if (photoAlbumUrl !== undefined) settingsEntries.photoAlbumUrl = photoAlbumUrl;
+      if (body.dressCode !== undefined) settingsEntries.dressCode = String(body.dressCode || '').trim().slice(0, 500);
+      if (body.dressCodeColors !== undefined) settingsEntries.dressCodeColors = String(body.dressCodeColors || '').trim().slice(0, 300);
       for (const [key, value] of Object.entries(settingsEntries)) {
         await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
       }
