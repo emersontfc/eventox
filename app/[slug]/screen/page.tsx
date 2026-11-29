@@ -985,7 +985,6 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
             const activeMoment = isLive
               ? (liveProgram?.current || liveProgram?.next || null)
               : (liveProgram?.status === 'ready' ? program[programPage % Math.max(1, program.length)] ?? null : null);
-            const nextMoment = isLive ? liveProgram?.next : null;
 
             return (
               <div className="w-full max-w-4xl mx-auto space-y-6 animate-in fade-in duration-500 px-4 text-center">
@@ -1020,12 +1019,6 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                     {activeMoment.description && (
                       <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-2xl mx-auto">
                         {activeMoment.description}
-                      </p>
-                    )}
-                    {isLive && nextMoment && (
-                      <p className="pt-3 border-t border-white/10 text-xs sm:text-sm text-neutral-300">
-                        <span className="text-amber-300 font-semibold uppercase tracking-wider">A seguir:</span>{' '}
-                        <span className="font-mono text-neutral-200">{nextMoment.time}</span> · {nextMoment.title}
                       </p>
                     )}
                   </div>
