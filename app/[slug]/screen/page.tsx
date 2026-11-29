@@ -982,12 +982,14 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           )}
           {currentSceneType === 'schedule' && (() => {
             const isLive = liveProgram?.status === 'live' && Boolean(liveProgram.current || liveProgram.next);
-            const currentMoment = isLive ? liveProgram?.current : (liveProgram?.status === 'ready' ? program[0] ?? null : null);
-            const nextMoment = isLive ? liveProgram?.next : (liveProgram?.status === 'ready' ? program[1] ?? null : null);
+            const activeMoment = isLive
+              ? (liveProgram?.current || liveProgram?.next || null)
+              : (liveProgram?.status === 'ready' ? program[programPage % Math.max(1, program.length)] ?? null : null);
+            const nextMoment = isLive ? liveProgram?.next : null;
 
             return (
-              <div className="w-full max-w-5xl mx-auto space-y-6 animate-in fade-in duration-500 px-4">
-                <div className="text-center space-y-2">
+              <div className="w-full max-w-4xl mx-auto space-y-6 animate-in fade-in duration-500 px-4 text-center">
+                <div className="space-y-2">
                   <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-5 py-1.5 text-xs font-bold text-amber-300 tracking-widest uppercase">
                     <span className={`w-2 h-2 rounded-full ${isLive ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
                     {isLive ? 'Programa em Direto' : 'Programa Oficial do Evento'}
@@ -1002,79 +1004,30 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                     <strong className="text-2xl font-serif text-amber-300 block">Programa Oficial Concluído</strong>
                     <p className="text-sm text-neutral-300">Obrigado por celebrarem connosco esta noite inesquecível!</p>
                   </div>
-                ) : (currentMoment || nextMoment) ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {currentMoment && (
-                      <div className="p-6 sm:p-7 rounded-3xl bg-gradient-to-br from-amber-500/20 via-slate-900/90 to-black/80 border-2 border-amber-400/60 shadow-2xl text-left space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black uppercase tracking-widest">
-                            {isLive ? '● Agora' : 'Atual / Início'}
-                          </span>
-                          <time dateTime={currentMoment.time} className="text-sm font-mono font-bold text-amber-300">
-                            {currentMoment.time}
-                          </time>
-                        </div>
-                        <h3 className="text-2xl sm:text-3xl font-serif font-bold text-white leading-snug">
-                          {currentMoment.title}
-                        </h3>
-                        {currentMoment.description && (
-                          <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                            {currentMoment.description}
-                          </p>
-                        )}
-                      </div>
+                ) : activeMoment ? (
+                  <div className="p-8 sm:p-10 rounded-3xl bg-gradient-to-br from-amber-500/20 via-slate-900/90 to-black/80 border-2 border-amber-400/60 shadow-2xl max-w-3xl mx-auto text-center space-y-4">
+                    <div className="flex items-center justify-center gap-3">
+                      <span className="px-3.5 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-black uppercase tracking-widest">
+                        {isLive ? '● Agora' : 'Momento do Programa'}
+                      </span>
+                      <time dateTime={activeMoment.time} className="text-base font-mono font-bold text-amber-300">
+                        {activeMoment.time}
+                      </time>
+                    </div>
+                    <h3 className="text-3xl sm:text-5xl font-serif font-bold text-white leading-tight">
+                      {activeMoment.title}
+                    </h3>
+                    {activeMoment.description && (
+                      <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-2xl mx-auto">
+                        {activeMoment.description}
+                      </p>
                     )}
-
-                    {nextMoment && (
-                      <div className="p-6 sm:p-7 rounded-3xl bg-black/60 border border-white/15 shadow-xl text-left space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="px-3 py-1 rounded-full bg-white/10 text-amber-200 text-[11px] font-bold uppercase tracking-widest">
-                            A Seguir
-                          </span>
-                          <time dateTime={nextMoment.time} className="text-sm font-mono font-bold text-neutral-300">
-                            {nextMoment.time}
-                          </time>
-                        </div>
-                        <h3 className="text-xl sm:text-2xl font-serif font-bold text-white/95 leading-snug">
-                          {nextMoment.title}
-                        </h3>
-                        {nextMoment.description && (
-                          <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
-                            {nextMoment.description}
-                          </p>
-                        )}
-                      </div>
+                    {isLive && nextMoment && (
+                      <p className="pt-3 border-t border-white/10 text-xs sm:text-sm text-neutral-300">
+                        <span className="text-amber-300 font-semibold uppercase tracking-wider">A seguir:</span>{' '}
+                        <span className="font-mono text-neutral-200">{nextMoment.time}</span> · {nextMoment.title}
+                      </p>
                     )}
-                  </div>
-                ) : null}
-
-                {program.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                    {program.slice(programPage, programPage + 4).map((item, index) => {
-                      const isCurrentItem = currentMoment && item.time === currentMoment.time && item.title === currentMoment.title;
-                      const isNextItem = nextMoment && item.time === nextMoment.time && item.title === nextMoment.title;
-                      return (
-                        <div
-                          key={`${item.time}-${index}`}
-                          className={`p-3.5 rounded-2xl border text-left transition ${
-                            isCurrentItem
-                              ? 'bg-amber-500/20 border-amber-400/60'
-                              : isNextItem
-                              ? 'bg-white/10 border-white/25'
-                              : 'bg-black/45 border-white/10'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 mb-1">
-                            <time dateTime={item.time} className="text-xs font-mono font-bold text-amber-300">
-                              {item.time}
-                            </time>
-                            {isCurrentItem && <span className="text-[10px] font-black text-emerald-300 uppercase">Agora</span>}
-                            {!isCurrentItem && isNextItem && <span className="text-[10px] font-bold text-amber-200 uppercase">A seguir</span>}
-                          </div>
-                          <strong className="text-xs sm:text-sm font-semibold text-white block truncate">{item.title}</strong>
-                        </div>
-                      );
-                    })}
                   </div>
                 ) : (
                   <p className="text-center text-neutral-400 italic">O programa será publicado em breve.</p>
