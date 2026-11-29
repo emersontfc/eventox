@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import PollGuestPanel from '@/components/PollGuestPanel';
 import {
   Trophy, Sparkles, Users, Send, CheckCircle2, XCircle,
@@ -36,6 +36,8 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [answerSubmitted, setAnswerSubmitted] = useState(false);
   const [answerFeedback, setAnswerFeedback] = useState<any>(null);
+  const [questionSecondsLeft, setQuestionSecondsLeft] = useState<number | null>(null);
+  const lastQuestionIdRef = useRef<number | null>(null);
 
   // Other tabs
   const [activeTab, setActiveTab] = useState<'quiz' | 'poll' | 'wordcloud' | 'qa'>('quiz');
@@ -89,11 +91,22 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
           setParticipant(data.participant);
         }
 
-        // Handle answer status
-        if (data.hasAnsweredCurrent) {
+        // Detect question transition and reset previous answer state immediately
+        const incomingQId: number | null = data.currentQuestion?.id ?? null;
+        if (incomingQId !== lastQuestionIdRef.current) {
+          lastQuestionIdRef.current = incomingQId;
+          setSelectedAnswer(null);
+          setError(null);
+          setAnswerSubmitted(Boolean(data.hasAnsweredCurrent));
+          setAnswerFeedback(data.hasAnsweredCurrent ? data.lastAnswerResult : null);
+        } else if (data.hasAnsweredCurrent) {
           setAnswerSubmitted(true);
           setAnswerFeedback(data.lastAnswerResult);
         } else if (data.session?.status === 'question_active' && selectedAnswer === null) {
+          setAnswerSubmitted(false);
+          setAnswerFeedback(null);
+        } else if (data.session?.status === 'lobby' || data.session?.status === 'podium') {
+          setSelectedAnswer(null);
           setAnswerSubmitted(false);
           setAnswerFeedback(null);
         }
@@ -104,9 +117,29 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
   useEffect(() => {
     if (!joined) return;
     fetchGameState();
-    const interval = setInterval(fetchGameState, 2000);
+    const interval = setInterval(fetchGameState, 1500);
     return () => clearInterval(interval);
   }, [joined, fetchGameState]);
+
+  // Synchronized countdown timer for active question
+  useEffect(() => {
+    if (gameState?.session?.status !== 'question_active' || !gameState?.currentQuestion) {
+      setQuestionSecondsLeft(null);
+      return;
+    }
+    const timeLimit = Number(gameState.currentQuestion.timeLimit || 20);
+    const startedMs = gameState.session.questionStartedAt
+      ? new Date(gameState.session.questionStartedAt).getTime()
+      : Date.now();
+
+    const tick = () => {
+      const elapsed = Math.floor((Date.now() - startedMs) / 1000);
+      setQuestionSecondsLeft(Math.max(0, timeLimit - elapsed));
+    };
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  }, [gameState?.session?.status, gameState?.session?.questionStartedAt, gameState?.currentQuestion?.id, gameState?.currentQuestion?.timeLimit]);
 
   // Join Room
   const handleJoin = async (e: React.FormEvent) => {
@@ -462,10 +495,31 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
           {/* Question Active - 4 Kahoot Geometric Buttons */}
           {isQuestionActive && currentQ && (
             <div className="space-y-4 w-full">
-              <div className="text-center mb-2">
-                <span className="text-[11px] font-bold text-amber-400 uppercase tracking-widest block">
-                  Pergunta {currentQ.orderIndex} de {currentQ.totalQuestions}
-                </span>
+              <div className="text-center mb-2 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-widest px-1">
+                  <span className="text-amber-400">
+                    Pergunta {currentQ.orderIndex} de {currentQ.totalQuestions}
+                  </span>
+                  {questionSecondsLeft !== null && (
+                    <span className={`font-mono px-2 py-0.5 rounded-full ${
+                      questionSecondsLeft <= 5
+                        ? 'bg-rose-500/20 text-rose-400 animate-pulse'
+                        : 'bg-white/10 text-neutral-200'
+                    }`}>
+                      {questionSecondsLeft}s
+                    </span>
+                  )}
+                </div>
+                {questionSecondsLeft !== null && currentQ.timeLimit > 0 && (
+                  <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        questionSecondsLeft <= 5 ? 'bg-rose-500' : 'bg-amber-400'
+                      }`}
+                      style={{ width: `${Math.min(100, Math.round((questionSecondsLeft / currentQ.timeLimit) * 100))}%` }}
+                    />
+                  </div>
+                )}
                 <h3 className="text-lg font-bold text-white mt-1 leading-snug">
                   {currentQ.title}
                 </h3>
@@ -475,6 +529,14 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
                 <div className="p-8 rounded-3xl bg-slate-900 border border-emerald-500/40 text-center space-y-3 animate-in zoom-in-95">
                   <CheckCircle2 size={48} className="text-emerald-400 mx-auto animate-pulse" />
                   <h4 className="text-xl font-bold text-white">Resposta Registada!</h4>
+                  {(selectedAnswer !== null || answerFeedback?.answer !== undefined) && (
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs text-amber-300 font-semibold">
+                      <span>Tua escolha:</span>
+                      <strong className="text-white">
+                        {currentQ.options[Number(selectedAnswer ?? answerFeedback?.answer)] || `Opção ${Number(selectedAnswer ?? answerFeedback?.answer) + 1}`}
+                      </strong>
+                    </div>
+                  )}
                   <p className="text-xs text-neutral-300">
                     A aguardar contagem e revelação dos resultados no ecrã...
                   </p>
@@ -488,7 +550,7 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
                     { label: currentQ.options[3] || 'Opção D', color: 'bg-emerald-600 active:bg-emerald-700 text-white', icon: '■' },
                   ].map((btn, idx) => (
                     <button
-                      key={idx}
+                      key={`${currentQ.id}-${idx}`}
                       onClick={() => handleSelectAnswer(String(idx))}
                       className={`h-36 rounded-2xl p-4 flex flex-col items-center justify-center font-bold text-lg shadow-xl transition active:scale-95 cursor-pointer ${btn.color}`}
                     >
@@ -514,6 +576,16 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
                     +{answerFeedback.pointsEarned || 950} Pontos
                   </p>
                 </>
+              ) : !answerFeedback ? (
+                <>
+                  <div className="w-16 h-16 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-3xl mx-auto">
+                    ⏱️
+                  </div>
+                  <h3 className="text-xl font-bold text-amber-300">Tempo Esgotado!</h3>
+                  <p className="text-xs text-neutral-400">
+                    Não enviaste resposta a tempo. Prepara-te para a próxima!
+                  </p>
+                </>
               ) : (
                 <>
                   <div className="w-16 h-16 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center text-3xl mx-auto">
@@ -525,8 +597,13 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
                   </p>
                 </>
               )}
-              <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-neutral-300">
-                Pontuação Total: <strong className="text-amber-400">{participant?.score || 0} pts</strong>
+              <div className="flex items-center justify-center gap-3 p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-neutral-300">
+                <span>Total: <strong className="text-amber-400">{participant?.score || 0} pts</strong></span>
+                {(participant?.streak || 0) > 1 && (
+                  <span className="inline-flex items-center gap-1 text-orange-400 font-bold">
+                    <Flame size={13} /> {participant?.streak}x
+                  </span>
+                )}
               </div>
             </div>
           )}

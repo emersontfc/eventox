@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/db';
 import {
   events, screenSettings, screenScenes, screenMessages,
-  galleryMedia, quotesLibrary, guests,
+  galleryMedia, quotesLibrary, guests, guestTables, settings as siteSettings,
   gameSessions, gameQuestions, gameParticipants, liveInteractions
 } from '@/db/schema';
 import { eq, and, desc, asc, sql } from 'drizzle-orm';
@@ -133,16 +133,42 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .from(quotesLibrary)
       .where(and(eq(quotesLibrary.eventId, event.id), eq(quotesLibrary.isActive, true)));
 
-    // 6. Recent checked-in guests (public sanitized: name only)
-    const recentGuests = await db
+    // 6. Recent checked-in guests with table name, ordered by most recent gate check-in
+    const checkedInGuests = await db
       .select({
         id: guests.id,
         name: guests.name,
+        seat: guests.seat,
+        tableId: guests.tableId,
+        tableName: guestTables.name,
       })
       .from(guests)
+      .leftJoin(guestTables, eq(guests.tableId, guestTables.id))
       .where(and(eq(guests.eventId, event.id), eq(guests.status, 'presente')))
-      .orderBy(desc(guests.id))
-      .limit(8);
+      .orderBy(desc(guests.id));
+
+    const [arrivalsOrderRow] = await db
+      .select({ value: siteSettings.value })
+      .from(siteSettings)
+      .where(eq(siteSettings.key, `arrivals:order:${event.id}`))
+      .limit(1);
+
+    let arrivalOrder: number[] = [];
+    if (arrivalsOrderRow?.value) {
+      try {
+        const parsed = JSON.parse(arrivalsOrderRow.value);
+        if (Array.isArray(parsed)) arrivalOrder = parsed.map(Number);
+      } catch {}
+    }
+    const orderRank = new Map<number, number>(arrivalOrder.map((id, idx) => [id, idx]));
+    const recentGuests = [...checkedInGuests]
+      .sort((a, b) => {
+        const ra = orderRank.has(a.id) ? orderRank.get(a.id)! : Number.MAX_SAFE_INTEGER;
+        const rb = orderRank.has(b.id) ? orderRank.get(b.id)! : Number.MAX_SAFE_INTEGER;
+        if (ra !== rb) return ra - rb;
+        return b.id - a.id;
+      })
+      .slice(0, 8);
 
     // 7. Active live game session details (if active)
     let activeGameSessionData: Record<string, any> | null = null;
@@ -252,10 +278,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .map((i: any) => ({ id: i.id, question: i.content, sender: i.senderName, votes: i.votes || 0 }));
 
     const timestamp = Date.now();
-    const program = settings.activeSceneId === 'schedule' ? (await readProgram(event.id, event.slug)).published : [];
+    const program = (await readProgram(event.id, event.slug)).published;
     return NextResponse.json({
       projection: readActiveProjection(event, timestamp),
-      liveProgram: settings.activeSceneId === 'schedule' ? readLiveProgram(event.id, program) : null,
+      liveProgram: readLiveProgram(event.id, program),
       livePoll: settings.activeSceneId === 'poll' ? getPublicLivePoll(event.id) : null,
       event: {
         id: event.id,

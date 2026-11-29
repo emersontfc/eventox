@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../db';
-import { events, guestTables, guests, orders, settings } from '../../../db/schema';
-import { eq, and, ne, count, notLike, gt } from 'drizzle-orm';
+import { events, guestTables, guests, orders, settings, screenSettings } from '../../../db/schema';
+import { eq, and, ne, count, notLike, gt, sql } from 'drizzle-orm';
 import { hasPermission } from '../../../lib/permissions';
 import { planGuestImport } from '../../../lib/guest-import';
 import { hashPasscode, getEventMembershipContext } from '../../../lib/auth';
@@ -11,6 +11,32 @@ export const dynamic = 'force-dynamic';
 function getSlug(request: Request) {
   const url = new URL(request.url);
   return (url.searchParams.get('slug') || request.headers.get('x-event-slug') || 'emerson').toLowerCase().trim();
+}
+
+async function recordArrivalForScreen(db: ReturnType<typeof getDb>, eventId: number, guestId: number) {
+  try {
+    const key = `arrivals:order:${eventId}`;
+    const [existing] = await db.select({ value: settings.value }).from(settings).where(eq(settings.key, key)).limit(1);
+    let ids: number[] = [];
+    if (existing?.value) {
+      try {
+        const parsed = JSON.parse(existing.value);
+        if (Array.isArray(parsed)) ids = parsed.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+      } catch {}
+    }
+    const nextIds = [guestId, ...ids.filter((id) => id !== guestId)].slice(0, 12);
+    await db
+      .insert(settings)
+      .values({ key, value: JSON.stringify(nextIds) })
+      .onConflictDoUpdate({ target: settings.key, set: { value: JSON.stringify(nextIds) } });
+
+    await db
+      .update(screenSettings)
+      .set({ version: sql`coalesce(${screenSettings.version}, 0) + 1`, updatedAt: new Date().toISOString() })
+      .where(eq(screenSettings.eventId, eventId));
+  } catch {
+    // Non-blocking screen sync
+  }
 }
 
 export async function GET(request: Request) {
@@ -148,8 +174,14 @@ export async function POST(request: Request) {
         const existing = await db.select().from(guests).where(and(eq(guests.id, id), eq(guests.eventId, eventId))).limit(1);
         if (!existing.length) throw new Error('Convidado não encontrado.');
         await db.update(guests).set(record).where(eq(guests.id, id));
+        if (status === 'presente' && existing[0].status !== 'presente') {
+          await recordArrivalForScreen(db, eventId, id);
+        }
       } else {
-        await db.insert(guests).values({ ...record, createdAt: new Date().toISOString() });
+        const [inserted] = await db.insert(guests).values({ ...record, createdAt: new Date().toISOString() }).returning({ id: guests.id });
+        if (status === 'presente' && inserted?.id) {
+          await recordArrivalForScreen(db, eventId, inserted.id);
+        }
       }
     } else if (action === 'guest-move') {
       const id = Number(body.id), tableId = Number(body.tableId), seat = Number(body.seat);
@@ -199,6 +231,9 @@ export async function POST(request: Request) {
         .returning({ id: guests.id });
       if (!updated) {
         return NextResponse.json({ error: 'A entrada já foi registada ou o convidado deixou de estar disponível.' }, { status: 409 });
+      }
+      if (status === 'presente') {
+        await recordArrivalForScreen(db, eventId, updated.id);
       }
     } else if (action === 'guest-delete') {
       const id = Number(body.id);

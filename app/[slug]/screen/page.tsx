@@ -82,6 +82,9 @@ interface ScreenData {
   recentArrivals: Array<{
     id: number;
     name: string;
+    seat?: number;
+    tableId?: number;
+    tableName?: string | null;
   }>;
   activeGameSession?: {
     id: number;
@@ -900,51 +903,164 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
           {/* 6. SCENE: ARRIVALS */}
           {currentSceneType === 'arrivals' && (
-            <div className="w-full max-w-5xl mx-auto text-center space-y-8 animate-in fade-in duration-500 px-4">
-              <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-6 py-2.5 text-xs sm:text-sm font-bold text-amber-300 tracking-widest uppercase shadow-lg backdrop-blur-md">
-                <Sparkles size={16} /> Chegadas Recentes
+            <div className="w-full max-w-5xl mx-auto text-center space-y-6 animate-in fade-in duration-500 px-4">
+              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-6 py-2 text-xs sm:text-sm font-bold text-emerald-300 tracking-widest uppercase shadow-lg backdrop-blur-md">
+                <Sparkles size={16} /> Receção &amp; Portão Principal
               </span>
-              <h2 className="text-4xl sm:text-6xl md:text-7xl font-serif font-black text-white tracking-tight drop-shadow-xl">
-                A nossa celebração está completa!
-              </h2>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 pt-4 max-w-4xl mx-auto">
-                {recentArrivals.length > 0 ? (
-                  recentArrivals.map((g) => (
-                    <div
-                      key={g.id}
-                      className="p-5 rounded-2xl bg-black/50 border border-amber-400/20 text-center space-y-2 shadow-xl backdrop-blur-md"
-                    >
-                      <span className="text-2xl sm:text-3xl block">✨</span>
-                      <strong className="text-base sm:text-lg font-bold text-white block truncate">{g.name}</strong>
-                      <span className="text-[11px] text-amber-300 uppercase tracking-widest font-semibold block">Presente</span>
+              {recentArrivals.length > 0 ? (
+                <>
+                  {/* Hero Welcome Card for Latest Gate Approval */}
+                  <div className="p-8 sm:p-10 rounded-3xl bg-gradient-to-br from-slate-900/90 via-black/80 to-amber-950/50 border-2 border-amber-400/50 shadow-2xl backdrop-blur-xl max-w-3xl mx-auto space-y-4">
+                    <span className="text-xs sm:text-sm font-bold uppercase tracking-[0.25em] text-amber-300 block">
+                      ✨ Bem-vindo(a) à nossa celebração
+                    </span>
+                    <h2 className="text-4xl sm:text-6xl font-serif font-black text-white tracking-tight drop-shadow-xl leading-tight">
+                      {recentArrivals[0].name}
+                    </h2>
+                    <div className="inline-flex flex-wrap items-center justify-center gap-3 px-5 py-2.5 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-sm sm:text-lg font-bold">
+                      <span>🪑 {recentArrivals[0].tableName || 'Mesa Reservada'}</span>
+                      {recentArrivals[0].seat ? (
+                        <span className="text-xs sm:text-sm text-amber-300/90 font-semibold border-l border-amber-400/30 pl-3">
+                          Lugar #{recentArrivals[0].seat}
+                        </span>
+                      ) : null}
                     </div>
-                  ))
-                ) : (
-                  <div className="col-span-full py-8 text-neutral-400 text-lg italic">
-                    A aguardar registo de entrada dos convidados...
                   </div>
+
+                  {recentArrivals.length > 1 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 pt-2 max-w-4xl mx-auto">
+                      {recentArrivals.slice(1, 5).map((g) => (
+                        <div
+                          key={g.id}
+                          className="p-4 rounded-2xl bg-black/55 border border-amber-400/25 text-center space-y-1.5 shadow-xl backdrop-blur-md"
+                        >
+                          <span className="text-[10px] text-emerald-300 uppercase tracking-widest font-bold block">
+                            Bem-vindo(a)
+                          </span>
+                          <strong className="text-sm sm:text-base font-bold text-white block truncate">{g.name}</strong>
+                          <span className="text-[11px] text-amber-300 font-semibold block truncate">
+                            🪑 {g.tableName || 'Mesa Reservada'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="py-12 space-y-4">
+                  <h2 className="text-4xl sm:text-6xl font-serif font-black text-white tracking-tight drop-shadow-xl">
+                    Sejam Bem-vindos!
+                  </h2>
+                  <p className="text-neutral-300 text-lg italic">
+                    A aguardar registo de entrada dos convidados no portão...
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+          {currentSceneType === 'schedule' && (() => {
+            const isLive = liveProgram?.status === 'live' && Boolean(liveProgram.current || liveProgram.next);
+            const currentMoment = isLive ? liveProgram?.current : (liveProgram?.status === 'ready' ? program[0] ?? null : null);
+            const nextMoment = isLive ? liveProgram?.next : (liveProgram?.status === 'ready' ? program[1] ?? null : null);
+
+            return (
+              <div className="w-full max-w-5xl mx-auto space-y-6 animate-in fade-in duration-500 px-4">
+                <div className="text-center space-y-2">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-5 py-1.5 text-xs font-bold text-amber-300 tracking-widest uppercase">
+                    <span className={`w-2 h-2 rounded-full ${isLive ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
+                    {isLive ? 'Programa em Direto' : 'Programa Oficial do Evento'}
+                  </span>
+                  <h2 className="text-3xl sm:text-5xl font-serif font-black text-white tracking-tight">
+                    Alinhamento da Noite
+                  </h2>
+                </div>
+
+                {liveProgram?.status === 'complete' ? (
+                  <div className="p-8 rounded-3xl bg-black/55 border border-amber-400/30 text-center space-y-2 max-w-2xl mx-auto">
+                    <strong className="text-2xl font-serif text-amber-300 block">Programa Oficial Concluído</strong>
+                    <p className="text-sm text-neutral-300">Obrigado por celebrarem connosco esta noite inesquecível!</p>
+                  </div>
+                ) : (currentMoment || nextMoment) ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {currentMoment && (
+                      <div className="p-6 sm:p-7 rounded-3xl bg-gradient-to-br from-amber-500/20 via-slate-900/90 to-black/80 border-2 border-amber-400/60 shadow-2xl text-left space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black uppercase tracking-widest">
+                            {isLive ? '● Agora' : 'Atual / Início'}
+                          </span>
+                          <time dateTime={currentMoment.time} className="text-sm font-mono font-bold text-amber-300">
+                            {currentMoment.time}
+                          </time>
+                        </div>
+                        <h3 className="text-2xl sm:text-3xl font-serif font-bold text-white leading-snug">
+                          {currentMoment.title}
+                        </h3>
+                        {currentMoment.description && (
+                          <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
+                            {currentMoment.description}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {nextMoment && (
+                      <div className="p-6 sm:p-7 rounded-3xl bg-black/60 border border-white/15 shadow-xl text-left space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-3 py-1 rounded-full bg-white/10 text-amber-200 text-[11px] font-bold uppercase tracking-widest">
+                            A Seguir
+                          </span>
+                          <time dateTime={nextMoment.time} className="text-sm font-mono font-bold text-neutral-300">
+                            {nextMoment.time}
+                          </time>
+                        </div>
+                        <h3 className="text-xl sm:text-2xl font-serif font-bold text-white/95 leading-snug">
+                          {nextMoment.title}
+                        </h3>
+                        {nextMoment.description && (
+                          <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
+                            {nextMoment.description}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
+                {program.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                    {program.slice(programPage, programPage + 4).map((item, index) => {
+                      const isCurrentItem = currentMoment && item.time === currentMoment.time && item.title === currentMoment.title;
+                      const isNextItem = nextMoment && item.time === nextMoment.time && item.title === nextMoment.title;
+                      return (
+                        <div
+                          key={`${item.time}-${index}`}
+                          className={`p-3.5 rounded-2xl border text-left transition ${
+                            isCurrentItem
+                              ? 'bg-amber-500/20 border-amber-400/60'
+                              : isNextItem
+                              ? 'bg-white/10 border-white/25'
+                              : 'bg-black/45 border-white/10'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <time dateTime={item.time} className="text-xs font-mono font-bold text-amber-300">
+                              {item.time}
+                            </time>
+                            {isCurrentItem && <span className="text-[10px] font-black text-emerald-300 uppercase">Agora</span>}
+                            {!isCurrentItem && isNextItem && <span className="text-[10px] font-bold text-amber-200 uppercase">A seguir</span>}
+                          </div>
+                          <strong className="text-xs sm:text-sm font-semibold text-white block truncate">{item.title}</strong>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-center text-neutral-400 italic">O programa será publicado em breve.</p>
                 )}
               </div>
-            </div>
-          )}
-          {currentSceneType === 'schedule' && (
-            <div className="screen-program">
-              <h2>Programa do evento</h2>
-              {liveProgram?.status === 'live' && (liveProgram.current || liveProgram.next) ? (
-                <div className="screen-program-live">
-                  {liveProgram.current && <p><span>Agora</span><strong>{liveProgram.current.title}</strong></p>}
-                  {liveProgram.next && <p><span>A seguir</span><strong>{liveProgram.next.title}</strong></p>}
-                </div>
-              ) : liveProgram?.status === 'complete' ? <p>Programa encerrado.</p> : program.length ? (
-                <ul>
-                  {program.slice(programPage, programPage + 4).map((item, index) => (
-                    <li key={programPage + index}><time dateTime={item.time}>{item.time}</time><strong>{item.title}</strong></li>
-                  ))}
-                </ul>
-              ) : <p>O programa será publicado em breve.</p>}
-            </div>
-          )}
+            );
+          })()}
 
           {currentSceneType === 'gallery_mural' && (
             <div className="screen-gallery">

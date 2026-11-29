@@ -121,7 +121,13 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
             ? db.select({ value: siteSettings.value }).from(siteSettings)
               .where(eq(siteSettings.key, programKey(event.id))).get()?.value
             : null;
-          const contentSignature = JSON.stringify([projection, gallery, schedule]);
+          const liveProg = db.select({ value: siteSettings.value }).from(siteSettings)
+            .where(eq(siteSettings.key, `event-program:live:${event.id}`)).get()?.value;
+          const arrivalsOrder = settings?.activeSceneId === 'arrivals'
+            ? db.select({ value: siteSettings.value }).from(siteSettings)
+              .where(eq(siteSettings.key, `arrivals:order:${event.id}`)).get()?.value
+            : null;
+          const contentSignature = JSON.stringify([projection, gallery, schedule, liveProg, arrivalsOrder]);
           const contentChanged = contentSignature !== lastContentSignature;
 
           if (isSettingsChanged || isMsgChanged || isGameChanged || contentChanged) {
