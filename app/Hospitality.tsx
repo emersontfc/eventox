@@ -100,11 +100,12 @@ export default function Hospitality({
   const [activePlayingSong, setActivePlayingSong] = useState<Song | null>(null);
   const [musicSearchQuery, setMusicSearchQuery] = useState('');
   const [musicSearchResults, setMusicSearchResults] = useState<Array<{
-    id: number;
+    id: string | number;
     title: string;
     artist: string;
     album?: string;
     artwork?: string;
+    url?: string;
     previewUrl?: string;
   }>>([]);
   const [searchingMusic, setSearchingMusic] = useState(false);
@@ -1013,14 +1014,17 @@ export default function Hospitality({
                           className="primary h-music-add-btn"
                           disabled={busy}
                           onClick={async () => {
-                            let resolvedUrl = track.previewUrl || '';
-                            try {
-                              const r = await fetch(`/api/music/resolve?q=${encodeURIComponent(`${track.title} ${track.artist}`)}`, { cache: 'no-store' });
-                              if (r.ok) {
-                                const info = (await r.json()) as { url?: string };
-                                if (info.url) resolvedUrl = info.url;
-                              }
-                            } catch {}
+                            let resolvedUrl = track.url || '';
+                            if (!resolvedUrl) {
+                              try {
+                                const r = await fetch(`/api/music/resolve?q=${encodeURIComponent(`${track.title} ${track.artist}`)}`, { cache: 'no-store' });
+                                if (r.ok) {
+                                  const info = (await r.json()) as { url?: string };
+                                  if (info.url) resolvedUrl = info.url;
+                                }
+                              } catch {}
+                            }
+                            if (!resolvedUrl) resolvedUrl = track.previewUrl || '';
                             if (
                               await act({
                                 action: 'song-save',

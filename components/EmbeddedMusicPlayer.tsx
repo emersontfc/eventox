@@ -209,12 +209,23 @@ export default function EmbeddedMusicPlayer({
               )}
             </div>
           ) : embedInfo.type === 'audio' ? (
-            <div className="p-2.5">
-              <audio controls autoPlay src={embedInfo.embedUrl} className="w-full h-9" />
+            <div className="p-2.5 space-y-1.5">
+              <audio key={embedInfo.embedUrl} controls autoPlay src={embedInfo.embedUrl} className="w-full h-9" />
+              <div className="flex justify-end">
+                <a
+                  href={fallbackSearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[10px] text-amber-300/80 hover:text-amber-300"
+                >
+                  <ExternalLink size={11} /> Abrir versão completa no YouTube
+                </a>
+              </div>
             </div>
           ) : embedInfo.type === 'spotify' ? (
             <div className="p-2">
               <iframe
+                key={embedInfo.embedUrl}
                 src={embedInfo.embedUrl}
                 title={song.title}
                 className="w-full rounded-xl border-0"
@@ -226,6 +237,7 @@ export default function EmbeddedMusicPlayer({
           ) : (
             <div className="relative aspect-video w-full max-h-[190px]">
               <iframe
+                key={embedInfo.embedUrl}
                 src={embedInfo.embedUrl}
                 title={song.title}
                 className="absolute inset-0 h-full w-full border-0"

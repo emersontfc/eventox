@@ -2,6 +2,31 @@ import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
+async function isYouTubeEmbedPlayable(id: string): Promise<boolean> {
+  try {
+    const oembed = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}&format=json`,
+      { cache: 'no-store' }
+    );
+    if (!oembed.ok) return false;
+
+    const embedHtml = await fetch(`https://www.youtube.com/embed/${id}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      },
+      cache: 'no-store',
+    }).then((r) => (r.ok ? r.text() : ''));
+
+    if (!embedHtml) return true;
+    if (embedHtml.includes('"status":"UNPLAYABLE"') || embedHtml.includes('EMBED_DISABLED')) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function findEmbeddableYouTubeId(query: string): Promise<string | null> {
   try {
     const res = await fetch(
@@ -26,16 +51,8 @@ async function findEmbeddableYouTubeId(query: string): Promise<string | null> {
     }
 
     for (const id of candidates) {
-      try {
-        const oembed = await fetch(
-          `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}&format=json`,
-          { cache: 'no-store' }
-        );
-        if (oembed.ok) {
-          return id;
-        }
-      } catch {
-        // Try next candidate
+      if (await isYouTubeEmbedPlayable(id)) {
+        return id;
       }
     }
   } catch {
@@ -67,9 +84,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Consulta inválida.' }, { status: 400 });
     }
 
-    // Prefer lyric/audio results first as official VEVO clips sometimes block embedding
+    // 1. YouTube first (prefer lyric/audio versions which allow embedding cleanly)
     const ytId =
-      (await findEmbeddableYouTubeId(`${query} audio`)) ||
+      (await findEmbeddableYouTubeId(`${query} letra`)) ||
       (await findEmbeddableYouTubeId(query));
 
     if (ytId) {
@@ -82,6 +99,7 @@ export async function GET(request: Request) {
       });
     }
 
+    // 2. Direct audio fallback if YouTube is unavailable
     const previewUrl = await findItunesPreview(query);
     if (previewUrl) {
       return NextResponse.json({
