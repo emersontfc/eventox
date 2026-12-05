@@ -91,7 +91,7 @@ export async function POST(request: Request) {
       passcode: passcode || '1234',
       description,
       coverTheme,
-      photoAlbumUrl: photoAlbumUrl || null,
+      photoAlbumUrl,
       createdAt: timestamp,
     }).returning();
 

@@ -38,7 +38,10 @@ export async function POST(request:Request){
         await db.update(galleryMedia).set({status:body.status, ...(body.status==='aprovado'&&item.driveStatus!=='sincronizado'?{driveStatus:'pendente',driveError:''}:{})}).where(eq(galleryMedia.id,id));
         if(body.status==='aprovado'&&item.driveStatus!=='sincronizado'&&await isDriveConnected())await syncDriveItem(id);
       }else if(body.action==='delete'){
-        await env.BUCKET.delete(item.key);await db.delete(galleryMedia).where(eq(galleryMedia.id,id));
+        const bucket = env.BUCKET;
+        if (!bucket) return failure('Armazenamento da galeria indisponível.', 503);
+        await bucket.delete(item.key);
+        await db.delete(galleryMedia).where(eq(galleryMedia.id,id));
       }else return failure('Ação desconhecida.');
       return NextResponse.json({ok:true});
     }
@@ -53,6 +56,8 @@ export async function POST(request:Request){
     const uploader=String(form.get('name')||'').trim().slice(0,100),album=String(form.get('album')||'Momentos especiais').slice(0,70);
     if(uploader.length<2)return failure('Indica o teu nome.');
     if(!['Cerimónia','Família e amigos','Festa e dança','Momentos especiais'].includes(album))return failure('Álbum inválido.');
+    const bucket = env.BUCKET;
+    if (!bucket) return failure('Armazenamento da galeria indisponível.', 503);
     const ip=request.headers.get('cf-connecting-ip')||'unknown';const hashed=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip)))).map(x=>x.toString(16).padStart(2,'0')).join('');
     const cutoff=new Date(Date.now()-60*60*1000).toISOString();const [quota]=await db.select({n:count()}).from(galleryMedia).where(and(eq(galleryMedia.ipHash,hashed),gte(galleryMedia.createdAt,cutoff)));
     if(!admin&&Number(quota.n)>=20)return failure('Limite de 20 ficheiros por hora atingido. Tenta novamente mais tarde.',429);
@@ -61,9 +66,9 @@ export async function POST(request:Request){
     if(!signatureOk)return failure('O ficheiro não corresponde ao formato declarado.');
     const suffix:Record<string,string>={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov'};
     const path=`graduacao-memorias/${crypto.randomUUID()}.${suffix[file.type]}`;
-    await env.BUCKET.put(path,data,{httpMetadata:{contentType:file.type}});
+    await bucket.put(path,data,{httpMetadata:{contentType:file.type}});
     try{await db.insert(galleryMedia).values({key:path,mime:file.type,size:file.size,originalName:file.name.slice(0,160),uploader,album,status:'pendente',createdAt:new Date().toISOString(),ipHash:hashed})}
-    catch(e){await env.BUCKET.delete(path);throw e}
+    catch(e){await bucket.delete(path);throw e}
     return NextResponse.json({ok:true,message:'Recebido! A fotografia ou vídeo será analisado antes da publicação.'});
   }catch{return failure('Não foi possível concluir o envio.',500)}
 }

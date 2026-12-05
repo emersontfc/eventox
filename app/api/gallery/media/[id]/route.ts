@@ -1,4 +1,3 @@
-import { NextResponse } from 'next/server';
 import { env } from 'cloudflare:workers';
 import { getDb } from '../../../../../db';
 import { galleryMedia, settings } from '../../../../../db/schema';
@@ -11,6 +10,8 @@ export async function GET(request:Request,{params}:{params:Promise<{id:string}>}
   const db=getDb();const [media]=await db.select().from(galleryMedia).where(eq(galleryMedia.id,number));if(!media)return new Response('Não encontrado',{status:404});
   const admin=await isAdmin();
   if(!admin){const key=new URL(request.url).searchParams.get('key')||'';const [s]=await db.select().from(settings).where(eq(settings.key,'gallery-token'));if(!s?.value||key!==s.value||media.status!=='aprovado')return new Response('Acesso negado',{status:403})}
-  const object=await env.BUCKET.get(media.key);if(!object)return new Response('Não encontrado',{status:404});
+  const bucket = env.BUCKET;
+  if (!bucket) return new Response('Armazenamento da galeria indisponível.', { status: 503 });
+  const object=await bucket.get(media.key);if(!object)return new Response('Não encontrado',{status:404});
   return new Response(object.body,{headers:{'Content-Type':media.mime,'Cache-Control':'private, max-age=60','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"}});
 }
