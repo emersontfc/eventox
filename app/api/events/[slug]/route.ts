@@ -111,12 +111,19 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
     if (action === 'rsvp-confirm') {
       const id = Number(body.guestId);
-      if (!id) throw new Error('Identificador de convidado inválido.');
+      if (!Number.isInteger(id) || id < 1) throw new Error('Identificador de convidado inválido.');
 
       const newStatus = body.status === 'recusado' ? 'recusado' : 'confirmado';
-      await db.update(guests)
-        .set({ status: newStatus, notes: body.notes ? String(body.notes).slice(0, 500) : '' })
-        .where(and(eq(guests.id, id), eq(guests.eventId, event.id)));
+      const [updated] = await db.update(guests)
+        .set({
+          status: newStatus,
+          ...(body.notes !== undefined ? { notes: String(body.notes || '').slice(0, 500) } : {}),
+        })
+        .where(and(eq(guests.id, id), eq(guests.eventId, event.id)))
+        .returning({ id: guests.id });
+      if (!updated) {
+        return NextResponse.json({ error: 'Convidado não encontrado.' }, { status: 404 });
+      }
 
       return NextResponse.json({ ok: true, status: newStatus });
     }

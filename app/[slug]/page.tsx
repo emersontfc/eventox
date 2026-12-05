@@ -7,8 +7,12 @@ import { notFound } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
-export default async function EventPage(props: { params: Promise<{ slug: string }> }) {
+export default async function EventPage(props: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ tab?: string | string[]; view?: string | string[] }>;
+}) {
   const { slug } = await props.params;
+  const { tab, view } = await props.searchParams;
   const db = getDb();
   const [event] = await db.select().from(events).where(eq(events.slug, slug)).limit(1);
 
@@ -33,6 +37,8 @@ export default async function EventPage(props: { params: Promise<{ slug: string 
         createdAt: event.createdAt,
       }}
       initialAdmin={admin}
+      initialTab={typeof tab === 'string' ? tab : undefined}
+      initialGuestView={view === 'guest'}
     />
   );
 }

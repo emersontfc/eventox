@@ -1,11 +1,12 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import {
   CalendarDays, MapPin, Search, Check, Sparkles, Lock, ArrowRight,
   UtensilsCrossed, CheckCircle2, UserCheck, X, Shield, Clock3, Heart,
   Camera, ExternalLink, Image, Share2
 } from 'lucide-react';
 import Countdown from '../../components/Countdown';
+import { useLiveRefresh } from '../../hooks/use-live-refresh';
 import AdminDashboard from '../AdminDashboard';
 
 interface EventData {
@@ -30,22 +31,35 @@ interface GuestSearchResult {
   status: string;
 }
 
+const guestStatuses: Record<string, string> = {
+  pendente: 'A aguardar resposta',
+  confirmado: 'Confirmado',
+  recusado: 'Não comparece',
+  presente: 'Presente',
+};
+
 export default function EventClientView({
   event,
   initialAdmin = false,
+  initialTab,
+  initialGuestView = false,
 }: {
   event: EventData;
   initialAdmin: boolean;
+  initialTab?: string;
+  initialGuestView?: boolean;
 }) {
   const [isAdmin, setIsAdmin] = useState(initialAdmin);
-  const [viewMode, setViewMode] = useState<'guest' | 'admin'>(initialAdmin ? 'admin' : 'guest');
+  const [viewMode, setViewMode] = useState<'guest' | 'admin'>(initialAdmin && !initialGuestView ? 'admin' : 'guest');
+  const [dashboardTab, setDashboardTab] = useState(initialTab);
 
   // Search & RSVP state
   const [searchQuery, setSearchQuery] = useState('');
+  const [lastSearch, setLastSearch] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<GuestSearchResult[]>([]);
-  const [selectedGuest, setSelectedGuest] = useState<GuestSearchResult | null>(null);
-  const [rsvpStatus, setRsvpStatus] = useState<string>('');
+  const [selectedGuestId, setSelectedGuestId] = useState<number | null>(null);
+  const selectedGuest = searchResults.find(guest => guest.id === selectedGuestId);
   const [rsvpMessage, setRsvpMessage] = useState<string>('');
   const [rsvpLoading, setRsvpLoading] = useState(false);
 
@@ -64,20 +78,42 @@ export default function EventClientView({
     timeZone: 'Africa/Maputo',
   });
 
+  const searchGuests = useCallback(async (name: string, signal?: AbortSignal) => {
+    const res = await fetch(`/api/events/${encodeURIComponent(event.slug)}`, {
+      method: 'POST',
+      cache: 'no-store',
+      signal,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'guest-search', name }),
+    });
+    const data = await res.json() as { results?: GuestSearchResult[]; error?: string };
+    if (!res.ok) throw new Error(data.error || 'Não foi possível pesquisar os convidados.');
+    return data.results ?? [];
+  }, [event.slug]);
+
+  const refreshSearch = useCallback(async (signal: AbortSignal) => {
+    const results = await searchGuests(lastSearch, signal);
+    if (signal.aborted) return;
+    setSearchResults(results);
+    setSelectedGuestId(id => results.some(guest => guest.id === id) ? id : null);
+  }, [lastSearch, searchGuests]);
+
+  useLiveRefresh(viewMode === 'guest' && Boolean(lastSearch) && !searching && !rsvpLoading, refreshSearch);
+
+  const selectGuest = (id: number | null) => {
+    setSelectedGuestId(id);
+    setRsvpMessage('');
+  };
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim() || searchQuery.length < 2) return;
+    const name = searchQuery.trim();
+    if (name.length < 2 || searching || rsvpLoading) return;
     setSearching(true);
-    setSelectedGuest(null);
-    setRsvpMessage('');
+    selectGuest(null);
+    setLastSearch(name);
     try {
-      const res = await fetch(`/api/events/${encodeURIComponent(event.slug)}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'guest-search', name: searchQuery }),
-      });
-      const data = await res.json() as { results?: GuestSearchResult[]; error?: string };
-      setSearchResults(data.results || []);
+      setSearchResults(await searchGuests(name));
     } catch {
       setSearchResults([]);
     } finally {
@@ -86,7 +122,7 @@ export default function EventClientView({
   };
 
   const handleRsvp = async (status: 'confirmado' | 'recusado') => {
-    if (!selectedGuest) return;
+    if (!selectedGuest || rsvpLoading) return;
     setRsvpLoading(true);
     setRsvpMessage('');
     try {
@@ -102,7 +138,8 @@ export default function EventClientView({
       const data = await res.json() as { ok?: boolean; status?: string; error?: string };
       if (!res.ok) throw new Error(data.error || 'Erro ao registar confirmação');
 
-      setSelectedGuest({ ...selectedGuest, status });
+      setSearchResults(current => current.map(guest =>
+        guest.id === selectedGuest.id ? { ...guest, status } : guest));
       setRsvpMessage(
         status === 'confirmado'
           ? '✦ Presença confirmada com sucesso! Esperamos por si nesta noite memorável.'
@@ -113,6 +150,17 @@ export default function EventClientView({
     } finally {
       setRsvpLoading(false);
     }
+  };
+
+  const showView = (mode: 'guest' | 'admin') => {
+    const url = new URL(window.location.href);
+    if (mode === 'guest') url.searchParams.set('view', 'guest');
+    else {
+      url.searchParams.delete('view');
+      setDashboardTab(url.searchParams.get('tab') ?? undefined);
+    }
+    window.history.replaceState(window.history.state, '', url);
+    setViewMode(mode);
   };
 
   const handleAdminLogin = async (e: React.FormEvent) => {
@@ -130,7 +178,7 @@ export default function EventClientView({
         throw new Error(data.error || 'Código de acesso incorreto');
       }
       setIsAdmin(true);
-      setViewMode('admin');
+      showView('admin');
       setLoginModal(false);
       setPasscode('');
     } catch (err) {
@@ -145,11 +193,14 @@ export default function EventClientView({
       <div>
         <div className="admin-view-banner">
           <span>Modo Administrador Ativo</span>
-          <button onClick={() => setViewMode('guest')}>
+          <button onClick={() => showView('guest')}>
             Ver como Convidado (Portal Público)
           </button>
         </div>
-        <AdminDashboard slug={event.slug} onExit={() => setViewMode('guest')} />
+        <AdminDashboard slug={event.slug} initialTab={dashboardTab} onExit={() => {
+          setIsAdmin(false);
+          showView('guest');
+        }} />
       </div>
     );
   }
@@ -164,7 +215,7 @@ export default function EventClientView({
         </div>
         <div className="portal-nav-actions">
           {isAdmin ? (
-            <button className="primary-pill" onClick={() => setViewMode('admin')}>
+            <button className="primary-pill" onClick={() => showView('admin')}>
               <Shield size={16} /> Painel de Organização
             </button>
           ) : (
@@ -227,7 +278,7 @@ export default function EventClientView({
                 required
               />
             </div>
-            <button type="submit" className="primary-button" disabled={searching}>
+            <button type="submit" className="primary-button" disabled={searching || rsvpLoading}>
               {searching ? 'A pesquisar…' : 'Consultar Lugar'}
             </button>
           </form>
@@ -240,21 +291,21 @@ export default function EventClientView({
                 <div
                   key={guest.id}
                   className="search-result-item"
-                  onClick={() => setSelectedGuest(guest)}
+                  onClick={() => selectGuest(guest.id)}
                 >
                   <div>
                     <strong>{guest.name}</strong>
                     <small>{guest.tableName} · Lugar {String(guest.seat).padStart(2, '0')}</small>
                   </div>
                   <span className={`status-badge ${guest.status}`}>
-                    {guest.status === 'confirmado' ? 'Confirmado' : guest.status === 'recusado' ? 'Não comparece' : 'Pendente'}
+                    {guestStatuses[guest.status] ?? guest.status}
                   </span>
                 </div>
               ))}
             </div>
           )}
 
-          {searchResults.length === 0 && searchQuery && !searching && (
+          {searchResults.length === 0 && lastSearch && !searching && (
             <p className="no-results-hint">
               Não encontrámos nenhum convidado com esse nome. Verifica a escrita ou fala com a comissão organizadora.
             </p>
@@ -268,7 +319,7 @@ export default function EventClientView({
                   <span className="overline">CONVIDADO SELECIONADO</span>
                   <h3>{selectedGuest.name}</h3>
                 </div>
-                <button className="text-button" onClick={() => setSelectedGuest(null)}>
+                <button className="text-button" disabled={rsvpLoading} onClick={() => selectGuest(null)}>
                   Alterar pesquisa
                 </button>
               </div>
@@ -285,7 +336,7 @@ export default function EventClientView({
                 <div className="seating-item">
                   <span className="seating-label">ESTADO ATUAL</span>
                   <span className={`status-badge ${selectedGuest.status}`}>
-                    {selectedGuest.status === 'confirmado' ? 'Confirmado' : selectedGuest.status === 'recusado' ? 'Não comparece' : 'Aguardar resposta'}
+                    {guestStatuses[selectedGuest.status] ?? selectedGuest.status}
                   </span>
                 </div>
               </div>

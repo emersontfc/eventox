@@ -52,9 +52,27 @@ const statuses: Record<string, string> = {
 
 const blank: Guest = { id: 0, name: '', phone: '', tableId: 1, seat: 1, status: 'pendente', notes: '' };
 
-export default function AdminDashboard({ slug = 'emerson', onExit }: { slug?: string; onExit?: () => void }) {
+const dashboardTabs = [
+  ['overview', LayoutDashboard, 'Visão geral'],
+  ['guests', Users, 'Convidados'],
+  ['tables', UtensilsCrossed, 'Mesas & lugares'],
+  ['menu', GlassWater, 'Menus & bebidas'],
+  ['orders', ClipboardList, 'Pedidos'],
+  ['playlist', Music2, 'Playlist'],
+  ['committee', Users, 'Comissão Organizadora'],
+  ['settings', Settings2, 'Configurações'],
+] as const;
+
+type DashboardTab = typeof dashboardTabs[number][0];
+
+export default function AdminDashboard({ slug = 'emerson', initialTab, onExit }: {
+  slug?: string;
+  initialTab?: string;
+  onExit?: () => void;
+}) {
   const [data, setData] = useState<Data>(initial);
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState<DashboardTab>(() =>
+    dashboardTabs.find(([id]) => id === initialTab)?.[0] ?? 'overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -122,7 +140,7 @@ export default function AdminDashboard({ slug = 'emerson', onExit }: { slug?: st
   }, [fetchData]);
 
   useLiveRefresh(
-    ['overview', 'guests', 'tables', 'orders'].includes(tab) && !loading && !saving && !importOpen,
+    !loading && !saving && !importOpen,
     refreshGuestsAndTables,
   );
 
@@ -171,7 +189,14 @@ export default function AdminDashboard({ slug = 'emerson', onExit }: { slug?: st
 
   const yes = data.guests.filter(g => ['confirmado', 'presente'].includes(g.status)).length;
   const pending = data.guests.filter(g => g.status === 'pendente').length;
-  const go = (name: string) => { setTab(name); setMenu(false); };
+  const go = (name: DashboardTab) => {
+    const url = new URL(window.location.href);
+    if (name === 'overview') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', name);
+    window.history.replaceState(window.history.state, '', url);
+    setTab(name);
+    setMenu(false);
+  };
 
   const csv = () => {
     const rows = [
@@ -209,24 +234,15 @@ export default function AdminDashboard({ slug = 'emerson', onExit }: { slug?: st
         </div>
         <p className="sidebar-label">ORGANIZAÇÃO DO EVENTO</p>
         <nav>
-          {[
-            ['overview', LayoutDashboard, 'Visão geral'],
-            ['guests', Users, 'Convidados'],
-            ['tables', UtensilsCrossed, 'Mesas & lugares'],
-            ['menu', GlassWater, 'Menus & bebidas'],
-            ['orders', ClipboardList, 'Pedidos'],
-            ['playlist', Music2, 'Playlist'],
-            ['committee', Users, 'Comissão Organizadora'],
-            ['settings', Settings2, 'Configurações'],
-          ].map(([id, Icon, label]) => (
-            <button key={id as string} className={tab === id ? 'on' : ''} onClick={() => go(id as string)}>
+          {dashboardTabs.map(([id, Icon, label]) => (
+            <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
               <Icon size={19} />
-              {label as string}
+              {label}
               {id === 'guests' && <b>{data.guests.length}</b>}
             </button>
           ))}
         </nav>
-        <div className="sidebar-foot" style={{ cursor: 'pointer' }} onClick={() => window.open(`/${slug}`, '_blank')}>
+        <div className="sidebar-foot" style={{ cursor: 'pointer' }} onClick={() => window.open(`/${slug}?view=guest`, '_blank')}>
           <ExternalLink size={18} />
           <div>
             <strong>Ver Portal Público ↗</strong>
@@ -245,16 +261,7 @@ export default function AdminDashboard({ slug = 'emerson', onExit }: { slug?: st
             <i>/</i>
             <strong>{slug}</strong>
             <i>/</i>
-            <span>{{
-              overview: 'Visão geral',
-              guests: 'Convidados',
-              tables: 'Mesas & lugares',
-              menu: 'Menus & bebidas',
-              orders: 'Pedidos',
-              playlist: 'Playlist',
-              committee: 'Comissão Organizadora',
-              settings: 'Configurações',
-            }[tab]}</span>
+            <span>{dashboardTabs.find(([id]) => id === tab)?.[2]}</span>
           </div>
           <div className="topright">
             <span className="green-dot" />
@@ -269,8 +276,8 @@ export default function AdminDashboard({ slug = 'emerson', onExit }: { slug?: st
           {error && <div className="error">{error}<button onClick={() => setError('')}><X size={17} /></button></div>}
           {loading && <div className="loading">A carregar os dados do evento…</div>}
 
-          {(['menu', 'orders', 'playlist'].includes(tab)) && (
-            <Hospitality key={tab} mode={tab as 'menu' | 'orders' | 'playlist'} tables={data.tables} slug={slug} />
+          {(tab === 'menu' || tab === 'orders' || tab === 'playlist') && (
+            <Hospitality key={tab} mode={tab} tables={data.tables} slug={slug} />
           )}
 
           {tab === 'committee' && <Committee slug={slug} />}
