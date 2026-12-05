@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays, Camera, Check, Clock3, Download, Edit3, GlassWater, Heart,
   LayoutDashboard, MapPin, Menu, Music2, Plus, Search, Settings2, Sparkles,
@@ -12,6 +12,7 @@ import GuestImport from './GuestImport';
 import Committee from './Committee';
 import Gallery from './Gallery';
 import Countdown from '../components/Countdown';
+import { useLiveRefresh } from '../hooks/use-live-refresh';
 
 type Table = { id: number; name: string; capacity: number };
 type Guest = { id: number; name: string; phone: string; tableId: number; seat: number; status: string; notes: string };
@@ -89,23 +90,41 @@ export default function AdminDashboard({ slug = 'emerson', onExit }: { slug?: st
     }
   };
 
-  const load = async () => {
+  const fetchData = useCallback(async (signal?: AbortSignal) => {
+    const r = await fetch(`/api/management?slug=${encodeURIComponent(slug)}`, { cache: 'no-store', signal });
+    const j = await r.json() as Data & { error?: string };
+    if (!r.ok) throw new Error(j.error || 'Erro ao carregar dados');
+    return j;
+  }, [slug]);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const r = await fetch(`/api/management?slug=${encodeURIComponent(slug)}`, { cache: 'no-store' });
-      const j = await r.json() as Data & { error?: string };
-      if (!r.ok) throw new Error(j.error || 'Erro ao carregar dados');
-      setData(j);
-      setPrefs(j.settings || initial.settings);
+      const next = await fetchData(signal);
+      if (signal?.aborted) return;
+      setData(next);
+      setPrefs(next.settings || initial.settings);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro ao carregar');
+      if (!signal?.aborted) setError(e instanceof Error ? e.message : 'Erro ao carregar');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [fetchData]);
 
   useEffect(() => {
-    load();
-  }, [slug]);
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const refreshGuestsAndTables = useCallback(async (signal: AbortSignal) => {
+    const { guests, tables } = await fetchData(signal);
+    if (!signal.aborted) setData(current => ({ ...current, guests, tables }));
+  }, [fetchData]);
+
+  useLiveRefresh(
+    ['overview', 'guests', 'tables', 'orders'].includes(tab) && !loading && !saving && !importOpen,
+    refreshGuestsAndTables,
+  );
 
   const save = async (body: Record<string, unknown>) => {
     setSaving(true);
