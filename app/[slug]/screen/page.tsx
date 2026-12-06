@@ -597,7 +597,9 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[800px] w-[800px] rounded-full bg-amber-500/5 blur-3xl" />
         </div>
 
-        {galaScene && <GalaStageScene key={galaScene.id} scene={galaScene} eventTitle={event.title} />}
+        {galaScene && (
+          <GalaStageScene key={galaScene.id} scene={galaScene} eventTitle={event.title} hostName={event.hostName} />
+        )}
 
         {/* Floating Top Controls (auto-hides on idle) */}
         <div
