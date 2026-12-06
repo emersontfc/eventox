@@ -591,10 +591,12 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     >
       {/* OBS Studio Clean Feed Canvas (Full bleed, adapts to all screen dimensions) */}
       <div
-        className={`event-stage-canvas relative w-full h-full min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 md:p-12 overflow-hidden bg-gradient-to-br ${themeClass}`}
+        className={`${sceneStyles.palette} event-stage-canvas relative w-full h-full min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 md:p-12 overflow-hidden bg-gradient-to-br ${themeClass}`}
+        data-scene={currentSceneType}
+        data-theme={settings.theme}
       >
         {!galaScene && (
-          <div key={`backdrop:${currentSceneType}`} className={sceneStyles.backdrop} data-scene={currentSceneType} data-theme={settings.theme} aria-hidden="true">
+          <div key={`backdrop:${currentSceneType}`} className={sceneStyles.backdrop} data-scene={currentSceneType} aria-hidden="true">
             <div className={sceneStyles.motif} />
           </div>
         )}
@@ -733,7 +735,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
             <div className="w-full max-w-6xl mx-auto h-full flex flex-col justify-between py-2 animate-in fade-in duration-500">
               {/* State A: Lobby waiting room */}
               {(!activeGameSession || activeGameSession.status === 'lobby') && (
-                <div className="flex flex-col md:flex-row items-center justify-between gap-8 my-auto p-8 rounded-3xl bg-black/60 border border-amber-400/30 backdrop-blur-xl">
+                <div data-scene-card className="flex flex-col md:flex-row items-center justify-between gap-8 my-auto p-8 rounded-3xl">
                   <div className="space-y-4 max-w-xl text-left">
                     <span className="px-3.5 py-1 rounded-full text-xs font-bold bg-amber-500 text-slate-950 uppercase tracking-widest">
                       QUIZ LIVE INTERATIVO
@@ -800,7 +802,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                           className={`p-5 sm:p-7 rounded-2xl border-2 font-bold text-xl sm:text-2xl flex items-center gap-4 shadow-xl text-left ${colors[idx % 4]}`}
                         >
                           <span className="text-2xl sm:text-3xl">{symbols[idx % 4]}</span>
-                          <span className="truncate">{opt}</span>
+                          <span className="min-w-0 break-words">{opt}</span>
                         </div>
                       );
                     })}
@@ -925,9 +927,9 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
               {livePoll.status === 'revealed' && (
                 <ul className="screen-poll-options">
                   {livePoll.options.map(option => (
-                    <li key={option.id}>
+                    <li key={option.id} data-poll-result>
                       <strong>{option.label}</strong>
-                      <span className="block text-amber-200">
+                      <span data-vote-count className="block">
                         {option.votes ?? 0} {(option.votes ?? 0) === 1 ? 'voto' : 'votos'}
                       </span>
                     </li>
@@ -951,14 +953,14 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                     const totalVotes = interactions.polls?.reduce((acc, curr) => acc + curr.votes, 0) || 1;
                     const pct = Math.round((p.votes / totalVotes) * 100);
                     return (
-                      <div key={idx} className="p-4 rounded-2xl bg-black/60 border border-white/10 text-left space-y-2">
-                        <div className="flex justify-between text-sm sm:text-base font-bold text-white">
+                      <div key={idx} data-poll-result className="p-3 sm:p-4 rounded-2xl bg-[#110c29] border border-white/25 text-left space-y-2">
+                        <div className="flex items-baseline justify-between gap-3 font-bold text-white">
                           <span>{p.option}</span>
-                          <span className="text-amber-400">{pct}% ({p.votes} votos)</span>
+                          <span data-vote-count className="shrink-0">{pct}% ({p.votes} votos)</span>
                         </div>
                         <div className="w-full h-4 rounded-full bg-white/10 overflow-hidden">
                           <div
-                            className="h-full bg-gradient-to-r from-amber-500 to-amber-400 transition-all duration-700"
+                            className={`${sceneStyles.voteBar} h-full transition-all duration-700`}
                             style={{ width: `${pct}%` }}
                           />
                         </div>

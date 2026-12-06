@@ -1,70 +1,122 @@
+.palette {
+  --scene-primary: #5426d9;
+  --scene-secondary: #087fc8;
+  --scene-accent: #ffe27a;
+  --scene-deep: #0a1135;
+}
+
+.palette[data-scene="countdown"] {
+  --scene-primary: #173ee3;
+  --scene-secondary: #00adc5;
+  --scene-accent: #78f6ff;
+  --scene-deep: #061943;
+}
+
+.palette:is([data-scene="arrivals"], [data-scene="gallery_mural"]) {
+  --scene-primary: #087e8c;
+  --scene-secondary: #1ab56b;
+  --scene-accent: #8cffe1;
+  --scene-deep: #061e29;
+}
+
+.palette:is([data-scene="quiz"], [data-scene="poll"], [data-scene="wordcloud"]) {
+  --scene-primary: #6232ed;
+  --scene-secondary: #d72791;
+  --scene-accent: #ffc4fe;
+  --scene-deep: #240e42;
+}
+
+.palette:is([data-scene="schedule"], [data-scene="tribute"], [data-scene="fun_quote"]) {
+  --scene-primary: #184be4;
+  --scene-secondary: #9945ed;
+  --scene-accent: #ffd877;
+  --scene-deep: #11183f;
+}
+
+.palette[data-scene="gratitude"] {
+  --scene-primary: #a82078;
+  --scene-secondary: #ed7531;
+  --scene-accent: #ffd994;
+  --scene-deep: #30122b;
+}
+
+.palette[data-theme="royal_wine"] {
+  --theme-highlight: #ff74ac;
+}
+
+.palette[data-theme="cinematic_dark"] {
+  --theme-highlight: #46d8ff;
+}
+
 .backdrop {
-  --accent: #f5c283;
-  --light: #9d683d;
+  --beam: var(--theme-highlight, var(--scene-accent));
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at 50% 85%, color-mix(in srgb, var(--light) 29%, transparent), transparent 66%),
-    linear-gradient(180deg, #05060a48, #05060ab0);
+    radial-gradient(ellipse 70% 67% at 50% 48%, var(--scene-deep) 10%, transparent 79%),
+    radial-gradient(ellipse 70% 92% at 0% 8%, var(--scene-primary), transparent 93%),
+    radial-gradient(ellipse 68% 90% at 100% 92%, var(--scene-secondary), transparent 93%),
+    var(--scene-deep);
 }
 
-.backdrop[data-theme="royal_wine"] {
-  --light: #a45272;
-  --accent: #fac6be;
-}
-
-.backdrop[data-theme="cinematic_dark"] {
-  --light: #376387;
-  --accent: #9edbff;
+.backdrop::before {
+  content: "";
+  position: absolute;
+  inset: -15% -20%;
+  background: linear-gradient(112deg,
+    transparent 15%, color-mix(in srgb, var(--beam) 32%, transparent) 29%, transparent 41% 56%,
+    color-mix(in srgb, var(--beam) 21%, transparent) 69%, transparent 82%);
+  transform: translateX(-4%) rotate(-3deg);
+  mask-image: radial-gradient(ellipse, transparent 16%, #000 53%, transparent 83%);
+  animation: sweep 10s ease-in-out infinite alternate;
 }
 
 .backdrop::after {
   content: "";
   position: absolute;
   inset: 4.5%;
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
-  mask-image: linear-gradient(145deg, #000 0%, #0003 48%, #000 100%);
+  border: 1px solid color-mix(in srgb, var(--beam) 62%, transparent);
+  border-radius: clamp(8px, 1.4vmin, 18px);
+  mask-image: linear-gradient(142deg, #000 3%, #0004 44%, #000 96%);
 }
 
 .motif {
   position: absolute;
   inset: -10%;
-  color: var(--accent);
+  color: var(--beam);
   background: radial-gradient(ellipse at 50% 98%, currentColor, transparent 72%);
-  opacity: .16;
+  opacity: .35;
   animation: drift 9s ease-in-out infinite alternate;
 }
 
 .backdrop:is([data-scene="welcome"], [data-scene="gratitude"]) .motif {
-  inset: -38% 12% -75%;
+  inset: -42% 14% -76%;
   border: 1px solid currentColor;
   border-radius: 50%;
   background: none;
-  box-shadow: 0 0 0 3vmin #ffffff17, 0 0 0 9vmin #ffffff0b;
-  opacity: .33;
+  box-shadow: 0 0 0 3vmin #ffffff2b, 0 0 0 9vmin #ffffff14, 0 0 12vmin #ffffff1f;
+  opacity: .47;
 }
 
 .backdrop:is([data-scene="countdown"], [data-scene="quiz"], [data-scene="poll"]) .motif {
-  inset: -45% 12%;
+  inset: -48% 8%;
   border-radius: 50%;
-  background:
-    repeating-radial-gradient(circle, transparent 0 12%, currentColor 12.1% 12.2%, transparent 12.3% 15%),
-    radial-gradient(ellipse, currentColor, transparent 55%);
-  mask-image: radial-gradient(ellipse, transparent 6%, #000 41%, transparent 68%);
-  opacity: .11;
+  background: repeating-radial-gradient(circle, transparent 0 12%, currentColor 12.1% 12.35%, transparent 12.45% 15%);
+  mask-image: radial-gradient(ellipse, transparent 12%, #000 42%, transparent 70%);
+  opacity: .4;
 }
 
 .backdrop:is([data-scene="schedule"], [data-scene="tribute"], [data-scene="fun_quote"]) .motif {
-  background: repeating-linear-gradient(114deg, transparent 0 12%, currentColor 12% 12.2%, transparent 12.3% 23%);
-  mask-image: radial-gradient(ellipse, transparent 15%, #000 52%, transparent 72%);
-  opacity: .19;
+  background: repeating-linear-gradient(114deg, transparent 0 12%, currentColor 12% 12.25%, transparent 12.4% 23%);
+  mask-image: radial-gradient(ellipse, transparent 12%, #000 54%, transparent 77%);
+  opacity: .42;
 }
 
 .backdrop:is([data-scene="gallery_mural"], [data-scene="wordcloud"], [data-scene="arrivals"]) .motif {
   background: conic-gradient(from -52deg at 50% 78%, transparent 0deg, currentColor 23deg, transparent 63deg, currentColor 101deg, transparent 133deg);
-  mask-image: radial-gradient(ellipse, #000 5%, transparent 64%);
+  mask-image: radial-gradient(ellipse, transparent 2%, #000 44%, transparent 75%);
 }
 
 .content:not([data-scene^="gala_"]) {
@@ -74,7 +126,7 @@
 .content h1,
 .content h2 {
   text-wrap: balance;
-  text-shadow: 0 .08em .36em #0009;
+  text-shadow: 0 .06em .26em #02040eef;
 }
 
 .content[data-scene="welcome"] h1 {
@@ -84,13 +136,21 @@
 }
 
 .content[data-scene="welcome"] h1 + p {
-  letter-spacing: .13em;
+  color: var(--scene-accent);
+  font-size: clamp(1.3rem, 5.9vmin, 4rem);
+  letter-spacing: .12em;
+}
+
+.content:is([data-scene="countdown"], [data-scene="poll"], [data-scene="wordcloud"],
+  [data-scene="tribute"], [data-scene="fun_quote"]) h2 {
+  font-size: clamp(1.8rem, min(7.3vw, 8.7vh), 6rem);
+  line-height: 1.04;
 }
 
 .content :is([data-scene-card], [data-countdown-unit]) {
-  background: linear-gradient(150deg, #191e2bef, #080a10eb);
-  border: 1px solid #f4cb8454;
-  box-shadow: 0 18px 55px #0006, inset 0 1px #fff1;
+  background: linear-gradient(148deg, color-mix(in srgb, var(--scene-primary) 24%, #10142b), #070a20);
+  border: 1px solid color-mix(in srgb, var(--scene-accent) 65%, transparent);
+  box-shadow: 0 18px 55px #01040a9e, inset 0 2px var(--scene-accent);
 }
 
 .content [data-countdown-unit] {
@@ -102,6 +162,42 @@
   font-variant-numeric: tabular-nums;
   font-size: clamp(1.35rem, min(7.2vw, 13vh), 9rem);
   line-height: 1;
+  text-shadow: 0 0 .24em color-mix(in srgb, var(--scene-accent) 36%, transparent);
+}
+
+.content [data-countdown-unit] span {
+  color: var(--scene-accent);
+  font-size: clamp(.58rem, 2.35vmin, 1.5rem);
+}
+
+.content [data-poll-result] {
+  font-size: clamp(.95rem, 3.4vmin, 2.4rem);
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+
+.content [data-vote-count] {
+  color: var(--scene-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.voteBar {
+  background: linear-gradient(90deg, var(--scene-secondary), var(--scene-accent));
+}
+
+.content[data-scene="schedule"] [data-scene-card] time {
+  color: var(--scene-accent);
+  font-size: clamp(1.15rem, 3.4vmin, 2.5rem);
+}
+
+.content[data-scene="schedule"] [data-scene-card] p {
+  font-size: clamp(1rem, 3.4vmin, 2.5rem);
+}
+
+.content[data-scene="tribute"] [data-scene-card] p {
+  font-size: clamp(1.1rem, min(4.25vw, 6.2vh), 4.2rem);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .content [data-scene-card],
@@ -116,19 +212,26 @@
 
 .content[data-scene="gallery_mural"] :is(img, video) {
   max-height: 70dvh;
-  border: 1px solid #f5ce8f53;
+  border: 1px solid var(--scene-accent);
 }
 
 .content[data-scene="wordcloud"] [data-word] {
   padding: .15em .32em;
   border-radius: .55em;
-  background: #080b1259;
+  color: var(--scene-accent);
+  background: #11112abf;
+  border: 1px solid color-mix(in srgb, var(--scene-accent) 56%, transparent);
   animation: settle 520ms ease-out both;
 }
 
 .content[data-scene="quiz"] :is(h2, h3),
 .content[data-scene="poll"] h2 {
   letter-spacing: -.03em;
+}
+
+@keyframes sweep {
+  from { transform: translateX(-4%) rotate(-3deg); }
+  to { transform: translateX(7%) rotate(3deg); }
 }
 
 @keyframes drift {
@@ -142,6 +245,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .backdrop::before,
   .backdrop *,
   .content,
   .content * {
