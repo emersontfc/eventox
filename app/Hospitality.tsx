@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowUp, Check, ClipboardList, ExternalLink, GlassWater,
   Minus, Music2, Package, Play, Plus, Search, Trash2, UtensilsCrossed,
-  X, Sandwich, Salad, CakeSlice, Wine, List, Eye, EyeOff, Pencil, Sparkles, User
+  X, Sandwich, Salad, CakeSlice, Wine, List, Eye, EyeOff, Pencil, Sparkles, User, Volume2, VolumeX
 } from 'lucide-react';
 import { menuCategories, menuGroups, menuCategory, type MenuCategory } from '../lib/menu-categories';
 import { useLiveRefresh } from '../hooks/use-live-refresh';
@@ -47,6 +47,28 @@ type GuestSummary = {
   status?: string;
 };
 type Payload = { items: Item[]; orders: Order[]; songs: Song[]; guests?: GuestSummary[] };
+const emptyPayload: Payload = { items: [], orders: [], songs: [], guests: [] };
+
+function playOrderChime(audio: AudioContext, start: number) {
+  [659.25, 880, 1046.50].forEach((frequency, index) => {
+    const onset = start + index * 0.13;
+    const offset = onset + 0.26;
+    const note = audio.createOscillator();
+    const envelope = audio.createGain();
+    note.type = 'triangle';
+    note.frequency.value = frequency;
+    envelope.gain.setValueAtTime(0.001, onset);
+    envelope.gain.exponentialRampToValueAtTime(0.23, onset + 0.016);
+    envelope.gain.exponentialRampToValueAtTime(0.001, offset);
+    note.connect(envelope).connect(audio.destination);
+    note.onended = () => {
+      note.disconnect();
+      envelope.disconnect();
+    };
+    note.start(onset);
+    note.stop(offset);
+  });
+}
 
 const categoryIcons = {
   entrada: Salad, prato_principal: UtensilsCrossed, salgado: Sandwich,
@@ -80,7 +102,12 @@ export default function Hospitality({
   guests?: GuestSummary[];
   slug?: string;
 }) {
-  const [data, setData] = useState<Payload>({ items: [], orders: [], songs: [], guests: [] });
+  const [payload, setData] = useState<Payload | null>(null);
+  const data = payload ?? emptyPayload;
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const orderAudio = useRef<AudioContext | null>(null);
+  const nextChimeAt = useRef(0);
+  const latestOrder = useRef<{ slug: string; id: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -168,7 +195,60 @@ export default function Hospitality({
     return () => controller.abort();
   }, [load]);
 
-  useLiveRefresh(mode === 'orders' && !busy && !loading, load);
+  useLiveRefresh(mode === 'orders' && !busy && !loading, load, soundEnabled);
+
+  useEffect(() => {
+    if (mode !== 'orders' || payload === null) return;
+    const previous = latestOrder.current?.slug === slug ? latestOrder.current.id : null;
+    let newest = previous ?? 0;
+    let arrivals = 0;
+    for (const { id } of payload.orders) {
+      newest = Math.max(newest, id);
+      if (previous !== null && id > previous) arrivals++;
+    }
+    latestOrder.current = { slug, id: newest };
+
+    const audio = orderAudio.current;
+    if (!audio || audio.state !== 'running') return;
+    for (let i = 0; i < arrivals; i++) {
+      const start = Math.max(audio.currentTime + 0.02, nextChimeAt.current);
+      playOrderChime(audio, start);
+      nextChimeAt.current = start + 0.64;
+    }
+  }, [mode, payload, slug]);
+
+  useEffect(() => () => {
+    const audio = orderAudio.current;
+    orderAudio.current = null;
+    if (audio) void audio.close().catch(() => {});
+  }, []);
+
+  const toggleOrderSound = async () => {
+    if (orderAudio.current) {
+      const audio = orderAudio.current;
+      orderAudio.current = null;
+      setSoundEnabled(false);
+      void audio.close().catch(() => {});
+      return;
+    }
+
+    let audio: AudioContext | undefined;
+    try {
+      audio = new AudioContext();
+      orderAudio.current = audio;
+      await audio.resume();
+      if (orderAudio.current !== audio) return;
+      const start = audio.currentTime + 0.02;
+      playOrderChime(audio, start);
+      nextChimeAt.current = start + 0.64;
+      setSoundEnabled(true);
+    } catch {
+      if (audio && orderAudio.current !== audio) return;
+      orderAudio.current = null;
+      if (audio) void audio.close().catch(() => {});
+      setError('Não foi possível ativar o som dos pedidos neste navegador.');
+    }
+  };
 
   const act = async (body: Record<string, unknown>) => {
     setBusy(true);
@@ -445,7 +525,14 @@ export default function Hospitality({
               <h1>Pedidos da festa</h1>
               <p>Regista os pedidos por mesa (refeições, bebidas, pedidos especiais) e acompanha a preparação e entrega.</p>
             </div>
-            <span className="capacity">{activeOrders} pedidos ativos</span>
+            <div className="h-order-actions">
+              <span className="capacity">{activeOrders} pedidos ativos</span>
+              <button type="button" className="outline" onClick={toggleOrderSound}>
+                {soundEnabled
+                  ? <><Volume2 size={17} aria-hidden="true" /> Silenciar pedidos</>
+                  : <><VolumeX size={17} aria-hidden="true" /> Ativar som dos pedidos</>}
+              </button>
+            </div>
           </div>
 
           <div className="h-order-layout">

@@ -2,17 +2,22 @@ import { useEffect } from 'react';
 
 const refreshInterval = 3000;
 
-export function useLiveRefresh(enabled: boolean, refresh: (signal: AbortSignal) => Promise<void>) {
+export function useLiveRefresh(
+  enabled: boolean,
+  refresh: (signal: AbortSignal) => Promise<void>,
+  includeHidden = false,
+) {
   useEffect(() => {
     if (!enabled) return;
 
     let timer: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
     let refreshing = false;
+    const canRefresh = () => !controller.signal.aborted && (includeHidden || !document.hidden);
 
     async function update() {
       clearTimeout(timer);
-      if (document.hidden || refreshing || controller.signal.aborted) return;
+      if (refreshing || !canRefresh()) return;
 
       refreshing = true;
       try {
@@ -21,7 +26,7 @@ export function useLiveRefresh(enabled: boolean, refresh: (signal: AbortSignal) 
         // Keep the last successful data and retry on the next refresh.
       } finally {
         refreshing = false;
-        if (!controller.signal.aborted && !document.hidden) {
+        if (canRefresh()) {
           timer = setTimeout(update, refreshInterval);
         }
       }
@@ -34,5 +39,5 @@ export function useLiveRefresh(enabled: boolean, refresh: (signal: AbortSignal) 
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [enabled, refresh]);
+  }, [enabled, refresh, includeHidden]);
 }

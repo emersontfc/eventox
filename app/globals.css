@@ -2458,6 +2458,29 @@ i.taken.taken-honra {
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(184, 134, 11, 0.35);
 }
+.h-order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.h-order-actions .capacity {
+  margin: 0;
+}
+
+.h-order-actions .outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+@media (max-width: 600px) {
+  .h-order-actions {
+    margin-top: 14px;
+  }
+}
+
 .capacity-presets {
   display: flex;
   gap: 8px;
