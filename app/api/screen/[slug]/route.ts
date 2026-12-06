@@ -12,6 +12,7 @@ import { readActiveProjection } from '@/lib/projection-server';
 import { getPublicLivePoll } from '@/lib/live-voting-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
+import { getGalaScene } from '@/lib/gala-scenes';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,6 +68,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       !settings.isPaused &&
       !settings.holdScene &&
       !settings.emergencyMode &&
+      !getGalaScene(settings.activeSceneId) &&
       settings.sceneStartedAt
     ) {
       const started = new Date(settings.sceneStartedAt).getTime();
@@ -480,7 +482,9 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       if (scenes.length > 0) {
         const curIdx = scenes.findIndex((s: any) => s.sceneType === currentSettings?.activeSceneId);
         let nextIdx = 0;
-        if (action === 'next-scene') {
+        if (curIdx < 0) {
+          nextIdx = action === 'next-scene' ? 0 : scenes.length - 1;
+        } else if (action === 'next-scene') {
           nextIdx = (curIdx + 1) % scenes.length;
         } else {
           nextIdx = (curIdx - 1 + scenes.length) % scenes.length;

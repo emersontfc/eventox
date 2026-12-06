@@ -5,6 +5,8 @@ import type { PublicLiveProgram } from '@/lib/live-program';
 import type { LivePoll } from '@/lib/live-voting';
 import { projectorFrame, PROJECTOR_HEARTBEAT_MS } from '@/lib/projector-status';
 import ProjectionPreview from '@/components/ProjectionPreview';
+import GalaStageScene from '@/components/GalaStageScene';
+import { getGalaScene } from '@/lib/gala-scenes';
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
@@ -559,6 +561,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     rawSceneId === 'fun_quote' ? 'tribute' :
     rawSceneId === 'qr_code' ? 'welcome' :
     rawSceneId;
+  const galaScene = getGalaScene(currentSceneType);
   const currentQuote = quotes.length > 0 ? quotes[liveQuoteIndex % quotes.length] : null;
   const programPage = (contentPage % Math.max(1, Math.ceil(program.length / 4))) * 4;
   const galleryItem = photos[contentPage % photos.length];
@@ -593,6 +596,8 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           <div className="absolute -bottom-40 -right-40 h-[600px] w-[600px] rounded-full bg-amber-500/10 blur-3xl" />
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[800px] w-[800px] rounded-full bg-amber-500/5 blur-3xl" />
         </div>
+
+        {galaScene && <GalaStageScene key={galaScene.id} scene={galaScene} eventTitle={event.title} />}
 
         {/* Floating Top Controls (auto-hides on idle) */}
         <div
@@ -1150,7 +1155,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         </section>
 
         {/* Instant 6s Gate Arrival Welcome Overlay (visible on any scene except arrivals) */}
-        {welcomeOverlayGuest && currentSceneType !== 'arrivals' && !previewMode && (
+        {welcomeOverlayGuest && !galaScene && currentSceneType !== 'arrivals' && !previewMode && (
           <aside
             key={welcomeOverlayGuest.id}
             className="fixed bottom-6 right-6 z-40 max-w-sm w-[calc(100%-3rem)] rounded-2xl bg-slate-950/90 border border-amber-400/60 shadow-2xl backdrop-blur-xl p-4 sm:p-5 text-left animate-in slide-in-from-right-8 fade-in duration-300"

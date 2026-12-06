@@ -14,6 +14,7 @@ import LiveProgramControl from './LiveProgramControl';
 import PollOperatorPanel from './PollOperatorPanel';
 import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import { projectorFrame, PROJECTOR_TIMEOUT_MS, type ProjectorReport } from '@/lib/projector-status';
+import { galaScenes, getGalaScene } from '@/lib/gala-scenes';
 
 interface Scene {
   id: number;
@@ -57,6 +58,7 @@ interface GameSession {
 }
 
 const sceneLibrary = [
+  ...galaScenes,
   { id: 'welcome', title: 'Boas-vindas', desc: 'Abertura oficial e anfitrião', duration: 15, icon: '✦' },
   { id: 'countdown', title: 'Contagem Regressiva', desc: 'Cronómetro oficial da noite', duration: 15, icon: '⏳' },
   { id: 'arrivals', title: 'Chegadas Recentes', desc: 'Acolhimento aos convidados', duration: 15, icon: '✨' },
@@ -574,6 +576,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   };
 
   const currentScene = screenData?.settings?.activeSceneId || 'welcome';
+  const manualGalaScene = Boolean(getGalaScene(currentScene));
   const projectorPath = projector
     ? `/${encodeURIComponent(slug)}/screen#projector=${encodeURIComponent(projector.token)}`
     : null;
@@ -674,7 +677,8 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           {loading ? 'A ligar…' : !screenData ? 'Ecrã indisponível' : syncMode === 'live' ? 'Ligação em direto' : 'Atualização periódica'}
         </span>
         {screenData && <span>No ar <strong>{screenData.projection ? 'Projeção' : sceneTitle(currentScene)}</strong></span>}
-        {screenData && <span>{isPaused ? 'Rotação em pausa' : screenData.settings?.autoRotate === false ? 'Rotação manual' : 'Rotação ativa'}</span>}
+        {screenData && <span>{manualGalaScene || screenData.settings?.autoRotate === false
+          ? 'Avanço manual' : isPaused ? 'Rotação em pausa' : 'Rotação ativa'}</span>}
         {isEmergency && <strong className="studio-alert-state">Alerta ativo</strong>}
       </div>
       <div className="studio-status-row">
@@ -727,6 +731,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 </button>
                 <button
                   onClick={handleTogglePause}
+                  disabled={manualGalaScene}
                   className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     isPaused
                       ? 'bg-amber-500 text-slate-950 border border-amber-400 shadow-lg shadow-amber-500/20'
@@ -746,15 +751,17 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               </div>
 
               {/* Countdown / Progress info */}
-              <div className="text-xs text-neutral-400 flex items-center gap-2">
-                <span>⏱️ {isPaused ? 'Em pausa' : `Próxima cena em ${secondsRemaining}s`}</span>
-                <div className="w-24 h-2 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-500 ${isPaused ? 'bg-amber-500' : 'bg-emerald-400'}`}
-                    style={{ width: `${isPaused ? 100 : progressPercent}%` }}
-                  />
+              {!manualGalaScene && (
+                <div className="text-xs text-neutral-400 flex items-center gap-2">
+                  <span>⏱️ {isPaused ? 'Em pausa' : `Próxima cena em ${secondsRemaining}s`}</span>
+                  <div className="w-24 h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-500 ${isPaused ? 'bg-amber-500' : 'bg-emerald-400'}`}
+                      style={{ width: `${isPaused ? 100 : progressPercent}%` }}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
 
@@ -813,76 +820,69 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               </div>
             )}
 
-            {/* Master Rundown List (01 a 10) */}
             <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
-              <div className="flex items-center justify-between px-2 pb-1 border-b border-white/10 text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
-                <span>Alinhamento de Transmissão (Rundown)</span>
-                <span>{sceneLibrary.length} Cenas em Sequência</span>
-              </div>
-
               <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
                 {sceneLibrary.map((s, index) => {
                   const isCurrent = currentScene === s.id;
                   const isStaged = stagedSceneId === s.id;
-                  const numStr = String(index + 1).padStart(2, '0');
 
                   return (
-                    <div
-                      key={s.id}
-                      className={`flex items-center justify-between p-2.5 rounded-xl border transition ${
-                        isCurrent
-                          ? 'bg-rose-500/15 border-rose-500/50 text-white shadow-md'
-                          : isStaged
-                          ? 'bg-emerald-500/10 border-emerald-500/40 text-neutral-200'
-                          : 'bg-white/5 border-white/5 text-neutral-300 hover:bg-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="font-mono text-xs font-bold text-neutral-500">
-                          {numStr}
-                        </span>
-                        <span className="text-base shrink-0">{s.icon}</span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <strong className="text-xs text-white truncate block">{s.title}</strong>
-                            {isCurrent && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-rose-500 text-white animate-pulse">
-                                NO AR
-                              </span>
-                            )}
-                            {isStaged && !isCurrent && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-500 text-slate-950">
-                                PRÉVIA
-                              </span>
-                            )}
+                    <React.Fragment key={s.id}>
+                      {index === 0 && <h4 className="px-2 pt-1 text-xs font-semibold text-amber-300">Momentos da gala · avanço manual</h4>}
+                      {index === galaScenes.length && <h4 className="px-2 pt-3 text-xs font-semibold text-neutral-300">Outras cenas</h4>}
+                      <div
+                        className={`flex items-center justify-between p-2.5 rounded-xl border transition ${
+                          isCurrent
+                            ? 'bg-rose-500/15 border-rose-500/50 text-white shadow-md'
+                            : isStaged
+                            ? 'bg-emerald-500/10 border-emerald-500/40 text-neutral-200'
+                            : 'bg-white/5 border-white/5 text-neutral-300 hover:bg-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="text-base shrink-0">{s.icon}</span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <strong className="text-xs text-white truncate block">{s.title}</strong>
+                              {isCurrent && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-rose-500 text-white animate-pulse">
+                                  NO AR
+                                </span>
+                              )}
+                              {isStaged && !isCurrent && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-500 text-slate-950">
+                                  PRÉVIA
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-neutral-400 truncate block">{s.desc}</span>
                           </div>
-                          <span className="text-[10px] text-neutral-400 truncate block">{s.desc}</span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                          <button
+                            disabled={sceneBusy || isStaged}
+                            onClick={() => handleStageScene(s.id)}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[10px] font-bold text-neutral-200 cursor-pointer"
+                            title="Carregar para a Prévia"
+                          >
+                            Prévia
+                          </button>
+                          <button
+                            disabled={sceneBusy || isCurrent}
+                            onClick={() => handlePublishScene(s.id)}
+                            className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer ${
+                              isCurrent
+                                ? 'bg-white/5 text-neutral-500 cursor-default'
+                                : 'bg-rose-600 hover:bg-rose-500 text-white shadow'
+                            }`}
+                            title="Cortar imediatamente para o ar"
+                          >
+                            CUT
+                          </button>
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                        <button
-                          disabled={sceneBusy || isStaged}
-                          onClick={() => handleStageScene(s.id)}
-                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[10px] font-bold text-neutral-200 cursor-pointer"
-                          title="Carregar para a Prévia"
-                        >
-                          Prévia
-                        </button>
-                        <button
-                          disabled={sceneBusy || isCurrent}
-                          onClick={() => handlePublishScene(s.id)}
-                          className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer ${
-                            isCurrent
-                              ? 'bg-white/5 text-neutral-500 cursor-default'
-                              : 'bg-rose-600 hover:bg-rose-500 text-white shadow'
-                          }`}
-                          title="Cortar imediatamente para o ar"
-                        >
-                          CUT
-                        </button>
-                      </div>
-                    </div>
+                    </React.Fragment>
                   );
                 })}
               </div>

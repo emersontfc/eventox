@@ -3,6 +3,7 @@ import { events, screenSettings, screenMessages, screenScenes, gameSessions, gal
 import { eq, and, desc, asc } from 'drizzle-orm';
 import { programKey } from '@/lib/event-program-server';
 import { readActiveProjection } from '@/lib/projection-server';
+import { getGalaScene } from '@/lib/gala-scenes';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +49,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
             !settings.isPaused &&
             !settings.holdScene &&
             !settings.emergencyMode &&
+            !getGalaScene(settings.activeSceneId) &&
             settings.sceneStartedAt
           ) {
             const started = new Date(settings.sceneStartedAt).getTime();

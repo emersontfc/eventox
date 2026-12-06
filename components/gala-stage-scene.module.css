@@ -1,0 +1,139 @@
+.scene {
+  --metal: #f4c888;
+  --paper: #fff8e9;
+  --shade: #090b13;
+  --bloom: #43331f;
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 7%;
+  color: var(--paper);
+  background: radial-gradient(ellipse at 50% 92%, var(--bloom), var(--shade) 71%);
+  text-align: center;
+}
+
+.copy {
+  z-index: 1;
+  max-width: 85%;
+  animation: arrive 950ms cubic-bezier(.2, .72, .3, 1) both;
+}
+
+.eventName {
+  margin: 0 0 clamp(14px, 4vmin, 52px);
+  color: var(--metal);
+  font-size: clamp(14px, 2.1vmin, 30px);
+  font-weight: 700;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.copy h2 {
+  margin: 0;
+  color: var(--paper);
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(2.3rem, min(8.2vw, 14.5vh), 11rem);
+  font-weight: 600;
+  line-height: 1.03;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+  text-shadow: 0 8px 36px #000b;
+}
+
+.line {
+  margin: clamp(16px, 4vmin, 48px) auto 0;
+  font-size: clamp(1rem, 3.6vmin, 2.9rem);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.frame,
+.ornament {
+  position: absolute;
+  pointer-events: none;
+}
+
+.frame {
+  inset: 5%;
+  border: 1px solid color-mix(in srgb, var(--metal) 37%, transparent);
+}
+
+.ornament {
+  inset: 0;
+  opacity: .65;
+}
+
+.scene[data-scene="gala_entrada"] .ornament {
+  background:
+    conic-gradient(from -19deg at 27% 105%, transparent 0deg, #efae6040 14deg, transparent 31deg),
+    conic-gradient(from -12deg at 73% 105%, transparent 0deg, #ffe1a73d 16deg, transparent 34deg);
+  transform-origin: center bottom;
+  animation: lights 9s ease-in-out infinite alternate;
+}
+
+.scene[data-scene="gala_brinde"] {
+  --shade: #200915;
+  --bloom: #681f36;
+  --metal: #ffd19c;
+}
+
+.scene[data-scene="gala_brinde"] .ornament {
+  inset: -56% 11% -63%;
+  border: 1px solid #ffc99166;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3vmin #ffce9e23, 0 0 0 10vmin #ffce9e13, 0 0 8vmin #ffb68520;
+  animation: rings 8s ease-in-out infinite alternate;
+}
+
+.scene[data-scene="gala_fotos"] {
+  --shade: #071b20;
+  --bloom: #145a54;
+  --metal: #a9ecd7;
+  --paper: #f1fff8;
+}
+
+.scene[data-scene="gala_fotos"] .frame {
+  border: 0;
+  background:
+    linear-gradient(var(--metal), var(--metal)) top left,
+    linear-gradient(var(--metal), var(--metal)) top right,
+    linear-gradient(var(--metal), var(--metal)) bottom left,
+    linear-gradient(var(--metal), var(--metal)) bottom right;
+  background-repeat: no-repeat;
+  background-size: 12vmin 2px;
+  border-inline: 1px solid #a9ecd738;
+}
+
+.scene[data-scene="gala_fotos"] .ornament {
+  inset: 5% 12%;
+  background: repeating-conic-gradient(from 15deg, #b5ffe719 0deg 18deg, transparent 19deg 60deg);
+  mask-image: radial-gradient(ellipse, transparent 34%, #000 60%, transparent 78%);
+  animation: aperture 1600ms cubic-bezier(.16, 1, .3, 1) both;
+}
+
+@keyframes arrive {
+  from { opacity: .05; transform: translateY(2.5vmin); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes lights {
+  from { transform: scaleX(.88); opacity: .45; }
+  to { transform: scaleX(1.12); opacity: .85; }
+}
+
+@keyframes rings {
+  from { transform: scale(.91) rotate(-7deg); opacity: .35; }
+  to { transform: scale(1.06) rotate(7deg); opacity: .72; }
+}
+
+@keyframes aperture {
+  from { transform: scale(.6) rotate(-24deg); opacity: .06; }
+  to { transform: scale(1) rotate(0); opacity: .65; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy, .ornament { animation: none !important; }
+}
