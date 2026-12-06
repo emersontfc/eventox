@@ -67,8 +67,8 @@ const sceneLibrary = [
   { id: 'quiz', title: 'Quiz Live Interativo', desc: 'Competição Kahoot com PIN e pódio', duration: 20, icon: '🎮' },
   { id: 'poll', title: 'Votação das Mesas', desc: 'Resultados em tempo real', duration: 15, icon: '📊' },
   { id: 'wordcloud', title: 'Nuvem de Palavras', desc: 'Palavras enviadas pelo público', duration: 15, icon: '☁️' },
-  { id: 'tribute', title: 'Homenagens & Mensagens', desc: 'Dedicatória e mensagens de honra', duration: 15, icon: '❤️' },
-  { id: 'gratitude', title: 'Agradecimento & Encerramento', desc: 'Mensagem final aos convidados', duration: 15, icon: '🥂' },
+  { id: 'tribute', title: 'Avisos da organização', desc: 'Informações para os convidados', duration: 15, icon: '📣' },
+  { id: 'gratitude', title: 'Agradecimento e encerramento', desc: 'Mensagem de despedida aos convidados', duration: 15, icon: '✦' },
 ];
 
 const sceneTitle = (id: string) => sceneLibrary.find(scene => scene.id === id)?.title || id.replaceAll('_', ' ');
@@ -160,7 +160,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
 
   // Direct Broadcast
   const [broadcastText, setBroadcastText] = useState('');
-  const [broadcastCategory, setBroadcastCategory] = useState('honra');
+  const [broadcastCategory, setBroadcastCategory] = useState('personalizado');
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -567,7 +567,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           status: 'exibido',
         }),
       });
-      showToast('✨ Anúncio de honra projetado no ecrã!');
+      showToast('Mensagem enviada para o ecrã.');
       setBroadcastText('');
       loadStudioState();
     } catch (e: any) {
@@ -925,7 +925,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               )}
             </h4>
             <p className="text-xs text-neutral-400">
-              Esta mensagem será apresentada em destaque no palco principal da tela (cena de Homenagens & Avisos).
+              Esta mensagem aparece na cena Avisos da organização.
             </p>
             <form onSubmit={handleSendTicker} className="studio-inline-form">
               <input
@@ -933,7 +933,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 aria-label="Mensagem no ecrã"
                 value={tickerInput}
                 onChange={(e) => setTickerInput(e.target.value)}
-                placeholder="Ex: Todos os convidados para o brinde de honra · Boas-vindas ao formando..."
+                placeholder="Ex.: A sessão de fotografias começa em cinco minutos"
                 className="flex-1 rounded-xl bg-slate-950 border border-white/15 px-4 py-2.5 text-xs text-white placeholder-neutral-500"
               />
               <button
@@ -1251,25 +1251,24 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           <div className="md:col-span-5 rounded-2xl bg-slate-900 border border-white/10 p-5 space-y-4">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Send size={16} className="text-amber-400" />
-              Anúncio Imediato de Honra
+              Mensagem aos convidados
             </h3>
             <p className="text-xs text-neutral-400">
-              Projeta um cartão comemorativo ou de honra diretamente no ecrã 16:9.
+              Envia uma mensagem para a cena Avisos da organização.
             </p>
 
             <form onSubmit={handleSendDirectAnnouncement} className="space-y-3">
               <div>
-                <label className="text-xs text-neutral-300 block mb-1">Categoria de Honra</label>
+                <label className="text-xs text-neutral-300 block mb-1">Categoria da mensagem</label>
                 <select
                   value={broadcastCategory}
                   onChange={(e) => setBroadcastCategory(e.target.value)}
                   className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-xs text-white"
                 >
-                  <option value="honra">Homenagem Especial</option>
-                  <option value="casal">Dedicatória ao Casal</option>
+                  <option value="personalizado">Aviso geral</option>
+                  <option value="casal">Mensagem ao casal</option>
                   <option value="familia">Mensagem da Família</option>
                   <option value="equipa">Agradecimento à Equipa</option>
-                  <option value="personalizado">Aviso Geral</option>
                 </select>
               </div>
 
@@ -1296,7 +1295,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           {/* Messages Queue */}
           <div className="md:col-span-7 rounded-2xl bg-slate-900 border border-white/10 p-5 space-y-3">
             <h3 className="text-sm font-bold text-white flex items-center justify-between">
-              <span>Fila de Dedicatórias dos Convidados</span>
+              <span>Mensagens dos convidados</span>
               <span className="text-xs text-neutral-400 font-normal">
                 {messages.length} mensagens registadas
               </span>

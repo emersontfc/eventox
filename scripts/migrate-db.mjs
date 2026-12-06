@@ -159,9 +159,9 @@ if (userCount === 0) {
       },
       {
         scene_type: 'tribute',
-        title: 'Homenagens & Dedicatórias',
-        subtitle: 'Dedicatória ou mensagem de honra',
-        content: JSON.stringify({ dedication: 'À minha família, professores e amigos que caminharam comigo em cada etapa desta jornada.' }),
+        title: 'Avisos da organização',
+        subtitle: 'Informações para os convidados',
+        content: JSON.stringify({}),
         duration: 15,
         position: 9,
       },
@@ -200,9 +200,9 @@ if (userCount === 0) {
         author: 'Eleanor Roosevelt',
       },
       {
-        category: 'homenagem',
-        quote: 'Nenhum médico se forma sozinho: esta conquista é de todos os pais, mestres e amigos que seguraram a nossa mão.',
-        author: 'Homenagem Solene',
+        category: 'celebracao',
+        quote: 'Que bom podermos partilhar esta alegria com a família e os amigos.',
+        author: 'Organização do evento',
       },
       {
         category: 'divertido',

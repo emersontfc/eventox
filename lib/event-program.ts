@@ -10,12 +10,12 @@ export function defaultProgram(slug: string): ProgramItem[] {
   },
   {
     "time": "15:00",
-    "title": "Entrada Solene & Discursos de Homenagem",
-    "description": "Entrada oficial do homenageado, palavras da família, colegas e mesa de honra."
+    "title": "Entrada solene e palavras de boas-vindas",
+    "description": "Entrada de Emerson, seguida de palavras de boas-vindas da organização."
   },
   {
     "time": "16:30",
-    "title": "Brinde de Honra & Sessão Fotográfica",
+    "title": "Brinde de celebração e sessão fotográfica",
     "description": "Brinde de celebração com espumante e sessão de fotos por mesas no backdrop oficial."
   },
   {

@@ -5,7 +5,7 @@ import {
   galleryMedia, quotesLibrary, guests, guestTables, settings as siteSettings,
   gameSessions, gameQuestions, gameParticipants, liveInteractions
 } from '@/db/schema';
-import { eq, and, desc, asc, sql } from 'drizzle-orm';
+import { eq, and, desc, asc, ne, sql } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
 import { readProgram } from '@/lib/event-program-server';
 import { readActiveProjection } from '@/lib/projection-server';
@@ -28,7 +28,8 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     }
 
     const now = new Date().toISOString();
-    const previewOnly = new URL(request.url).searchParams.get('preview') === '1';
+    const query = new URL(request.url).searchParams;
+    const previewOnly = query.get('preview') === '1';
 
     // 1. Screen settings with server-authoritative defaults
     let [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, event.id)).limit(1);
@@ -108,6 +109,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         text: screenMessages.text,
         status: screenMessages.status,
         createdAt: screenMessages.createdAt,
+        displayedAt: screenMessages.displayedAt,
       })
       .from(screenMessages)
       .where(and(eq(screenMessages.eventId, event.id), eq(screenMessages.status, 'exibido')))
@@ -136,7 +138,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         category: quotesLibrary.category,
       })
       .from(quotesLibrary)
-      .where(and(eq(quotesLibrary.eventId, event.id), eq(quotesLibrary.isActive, true)));
+      .where(and(eq(quotesLibrary.eventId, event.id), eq(quotesLibrary.isActive, true), ne(quotesLibrary.category, 'homenagem')));
 
     // 6. Recent checked-in guests with table name, ordered by most recent gate check-in
     const checkedInGuests = await db
@@ -287,7 +289,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     return NextResponse.json({
       projection: readActiveProjection(event, timestamp),
       liveProgram: readLiveProgram(event.id, program),
-      livePoll: settings.activeSceneId === 'poll' ? getPublicLivePoll(event.id) : null,
+      livePoll: (previewOnly ? query.get('scene') : settings.activeSceneId) === 'poll' ? getPublicLivePoll(event.id) : null,
       event: {
         id: event.id,
         slug: event.slug,
@@ -304,6 +306,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         try { contentObj = JSON.parse(s.content || '{}'); } catch { contentObj = {}; }
         return {
           ...s,
+          ...(s.sceneType === 'tribute' ? { title: 'Avisos da organização', subtitle: 'Informações para os convidados' } : {}),
           content: contentObj,
         };
       }),

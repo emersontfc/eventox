@@ -7,8 +7,8 @@ export const galaScenes = [
   },
   {
     id: 'gala_brinde',
-    title: 'Brinde de honra',
-    desc: 'Ergamos os copos ao formando.',
+    title: 'Brinde de celebração',
+    desc: 'Celebremos juntos esta conquista.',
     icon: '🥂',
   },
   {
@@ -28,6 +28,6 @@ export function getGalaScene(id: string | null | undefined) {
 export function galaSceneMessage(scene: GalaScene, hostName: string) {
   const name = hostName.trim();
   if (name && scene.id === 'gala_entrada') return `Recebamos ${name} com uma salva de palmas.`;
-  if (name && scene.id === 'gala_brinde') return `Ergamos os copos em homenagem a ${name}.`;
+  if (name && scene.id === 'gala_brinde') return `Celebremos esta conquista com ${name}.`;
   return scene.desc;
 }

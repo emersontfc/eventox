@@ -7,11 +7,12 @@ import { projectorFrame, PROJECTOR_HEARTBEAT_MS } from '@/lib/projector-status';
 import ProjectionPreview from '@/components/ProjectionPreview';
 import GalaStageScene from '@/components/GalaStageScene';
 import { getGalaScene } from '@/lib/gala-scenes';
+import sceneStyles from '@/components/screen-scene.module.css';
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   Sparkles, Maximize2, Minimize2, Calendar, MapPin, Clock,
-  Heart, Award, Users, QrCode as QrCodeIcon, AlertTriangle,
+  Award, Users, QrCode as QrCodeIcon, AlertTriangle,
   ChevronLeft, ChevronRight, RefreshCw, Volume2, VolumeX,
   Trophy, Flame, CheckCircle, BarChart3, Cloud, MessageSquare
 } from 'lucide-react';
@@ -51,6 +52,7 @@ interface ScreenData {
     activeGameSessionId?: number | null;
     broadcastTicker?: string | null;
     broadcastTickerSender?: string | null;
+    broadcastTickerAt?: string | null;
   };
   scenes: Array<{
     id: number;
@@ -68,6 +70,7 @@ interface ScreenData {
     text: string;
     status: string;
     createdAt: string;
+    displayedAt?: string | null;
   } | null;
   program?: ProgramItem[];
   photos: Array<{
@@ -234,13 +237,13 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     }
   }, [audioEnabled]);
 
-  const fetchScreenData = useCallback(async (currentSlug: string, previewOnly = false) => {
+  const fetchScreenData = useCallback(async (currentSlug: string, stagedScene: string | null = null) => {
     if (!currentSlug) return;
     screenRequest.current?.abort();
     const controller = new AbortController();
     screenRequest.current = controller;
     try {
-      const res = await fetch(`/api/screen/${encodeURIComponent(currentSlug)}${previewOnly ? '?preview=1' : ''}`, {
+      const res = await fetch(`/api/screen/${encodeURIComponent(currentSlug)}${stagedScene ? '?preview=1&scene=' + encodeURIComponent(stagedScene) : ''}`, {
         cache: 'no-store', signal: controller.signal,
       });
       if (!res.ok) throw new Error('Falha ao carregar ecrã');
@@ -280,7 +283,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
   useEffect(() => {
     if (!slug) return;
-    const refresh = () => void fetchScreenData(slug, Boolean(previewScene));
+    const refresh = () => void fetchScreenData(slug, previewScene);
 
     let eventSource: EventSource | null = null;
     let pollInterval: number | undefined;
@@ -544,7 +547,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           <AlertTriangle className="mx-auto h-12 w-12 text-rose-400 mb-4" />
           <p className="text-lg">{error}</p>
           <button
-            onClick={() => fetchScreenData(slug, Boolean(previewScene))}
+            onClick={() => fetchScreenData(slug, previewScene)}
             className="mt-6 rounded-xl bg-amber-500 px-6 py-2.5 text-slate-950 font-bold hover:bg-amber-400 transition"
           >
             Tentar Novamente
@@ -557,12 +560,12 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const { event, settings, activeMessage, quotes = [], photos = [], program = [], recentArrivals = [], activeGameSession, interactions,
     projection, liveProgram, livePoll } = screenData!;
   const rawSceneId = activeScene || 'welcome';
-  const currentSceneType =
-    rawSceneId === 'fun_quote' ? 'tribute' :
-    rawSceneId === 'qr_code' ? 'welcome' :
-    rawSceneId;
+  const currentSceneType = rawSceneId === 'qr_code' ? 'welcome' : rawSceneId;
   const galaScene = getGalaScene(currentSceneType);
   const currentQuote = quotes.length > 0 ? quotes[liveQuoteIndex % quotes.length] : null;
+  const showTicker = settings.broadcastTicker && (!activeMessage ||
+    (settings.broadcastTickerAt ?? '') >= (activeMessage.displayedAt ?? activeMessage.createdAt));
+  const announcement = showTicker ? settings.broadcastTicker : activeMessage?.text;
   const programPage = (contentPage % Math.max(1, Math.ceil(program.length / 4))) * 4;
   const galleryItem = photos[contentPage % photos.length];
 
@@ -590,12 +593,11 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       <div
         className={`event-stage-canvas relative w-full h-full min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 md:p-12 overflow-hidden bg-gradient-to-br ${themeClass}`}
       >
-        {/* Ambient atmospheric glow */}
-        <div className="absolute inset-0 pointer-events-none opacity-40 overflow-hidden">
-          <div className="absolute -top-40 -left-40 h-[600px] w-[600px] rounded-full bg-amber-500/10 blur-3xl" />
-          <div className="absolute -bottom-40 -right-40 h-[600px] w-[600px] rounded-full bg-amber-500/10 blur-3xl" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[800px] w-[800px] rounded-full bg-amber-500/5 blur-3xl" />
-        </div>
+        {!galaScene && (
+          <div key={`backdrop:${currentSceneType}`} className={sceneStyles.backdrop} data-scene={currentSceneType} data-theme={settings.theme} aria-hidden="true">
+            <div className={sceneStyles.motif} />
+          </div>
+        )}
 
         {galaScene && (
           <GalaStageScene key={galaScene.id} scene={galaScene} eventTitle={event.title} hostName={event.hostName} />
@@ -651,7 +653,8 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         )}
 
         {/* Central Stage (Clean OBS Canvas with 100% space allocation) */}
-        <section className="relative z-10 w-full h-full flex-1 flex items-center justify-center py-2 overflow-hidden">
+        <section key={`content:${currentSceneType}`} data-scene={currentSceneType}
+          className={`${sceneStyles.content} relative z-10 w-full h-full flex-1 flex items-center justify-center py-2 overflow-hidden`}>
           {/* 1. SCENE: WELCOME */}
           {currentSceneType === 'welcome' && (
             <div className="flex flex-col items-center text-center animate-in fade-in zoom-in-95 duration-700 w-full max-w-5xl mx-auto px-4">
@@ -701,7 +704,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
               <h2 className="text-3xl sm:text-5xl font-serif font-black text-white mb-8">
                 O Grande Momento Aproxima-se
               </h2>
-              <div className="grid grid-cols-4 gap-4 sm:gap-8 w-full max-w-3xl">
+              <div className="grid grid-cols-4 gap-2 sm:gap-5 w-full max-w-3xl">
                 {[
                   { label: 'DIAS', val: timeLeft.days },
                   { label: 'HORAS', val: timeLeft.hours },
@@ -710,12 +713,13 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                 ].map((item, i) => (
                   <div
                     key={i}
-                    className="flex flex-col items-center justify-center rounded-2xl border border-amber-400/30 bg-black/60 p-4 sm:p-6 backdrop-blur-md shadow-2xl"
+                    data-countdown-unit
+                    className="flex min-w-0 flex-col items-center justify-center"
                   >
-                    <span className="font-mono text-4xl sm:text-6xl md:text-7xl font-black text-white">
+                    <strong className="font-mono font-semibold text-white">
                       {String(item.val).padStart(2, '0')}
-                    </span>
-                    <span className="mt-2 text-[10px] sm:text-xs font-bold tracking-widest text-amber-400 uppercase">
+                    </strong>
+                    <span className="mt-2 text-[9px] sm:text-xs font-bold sm:tracking-widest text-amber-200 uppercase">
                       {item.label}
                     </span>
                   </div>
@@ -913,7 +917,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
           {/* 4. SCENE: LIVE POLLS */}
           {currentSceneType === 'poll' && livePoll && (
-            <section className="screen-poll w-full max-w-4xl mx-auto text-center space-y-3">
+              <section data-scene-card className="screen-poll w-full max-w-4xl mx-auto rounded-3xl p-5 sm:p-8 text-center space-y-3">
               <p className="text-amber-200">
                 {livePoll.status === 'open' ? 'Vota no teu convite digital' : livePoll.status === 'closed' ? 'Votação encerrada' : 'Resultados da votação'}
               </p>
@@ -987,7 +991,8 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                     const colorClass = colors[idx % colors.length];
                     return (
                       <span
-                        key={idx}
+                        key={w.word}
+                        data-word
                         className={`font-serif font-black tracking-tight ${sizeClass} ${colorClass} drop-shadow-md hover:scale-110 transition duration-300`}
                       >
                         {w.word}
@@ -1011,7 +1016,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
               {recentArrivals.length > 0 ? (
                 <>
                   {/* Hero Welcome Card for Latest Gate Approval */}
-                  <div className="p-8 sm:p-10 rounded-3xl bg-gradient-to-br from-slate-900/90 via-black/80 to-amber-950/50 border-2 border-amber-400/50 shadow-2xl backdrop-blur-xl max-w-3xl mx-auto space-y-4">
+                  <div key={recentArrivals[0].id} data-scene-card className="p-6 sm:p-10 rounded-3xl max-w-3xl mx-auto space-y-4">
                     <span className="text-xs sm:text-sm font-bold uppercase tracking-[0.25em] text-amber-300 block">
                       ✨ Bem-vindo(a) à nossa celebração
                     </span>
@@ -1083,7 +1088,8 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                     <p className="text-sm text-neutral-300">Obrigado por celebrarem connosco esta noite inesquecível!</p>
                   </div>
                 ) : activeMoment ? (
-                  <div className="p-8 sm:p-10 rounded-3xl bg-gradient-to-br from-amber-500/20 via-slate-900/90 to-black/80 border-2 border-amber-400/60 shadow-2xl max-w-3xl mx-auto text-center space-y-4">
+                  <div key={`${activeMoment.time}:${activeMoment.title}`} data-scene-card
+                    className="p-6 sm:p-10 rounded-3xl max-w-3xl mx-auto text-center space-y-4">
                     <div className="flex items-center justify-center gap-3">
                       <span className="px-3.5 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-black uppercase tracking-widest">
                         {isLive ? '● Agora' : 'Momento do Programa'}
@@ -1115,43 +1121,40 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                 galleryItem.mime.startsWith('video/') ? (
                   <video key={galleryItem.id} src={`/api/gallery/media/${galleryItem.id}`} muted autoPlay loop playsInline />
                 ) : (
-                  <img src={`/api/gallery/media/${galleryItem.id}`} alt={`Fotografia de ${galleryItem.uploader || 'convidado'}`} />
+                  <img key={galleryItem.id} src={`/api/gallery/media/${galleryItem.id}`} alt={`Fotografia de ${galleryItem.uploader || 'convidado'}`} />
                 )
               ) : <p>As fotos aprovadas aparecem aqui.</p>}
             </div>
           )}
 
-          {(currentSceneType === 'tribute' || currentSceneType === 'gratitude') && (
-            <div className="w-full max-w-5xl mx-auto text-center space-y-8 animate-in fade-in zoom-in-95 duration-500 px-4">
-              <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-6 py-2.5 text-xs sm:text-sm font-bold text-amber-300 tracking-widest uppercase shadow-lg backdrop-blur-md">
-                <Heart size={16} className="text-amber-400 fill-amber-400/30" />
-                {currentSceneType === 'tribute' ? '✦ MENSAGEM DE HOMENAGEM & DEDICATÓRIA ✦' : '✦ AGRADECIMENTO OFICIAL ✦'}
-              </span>
-
-              <div className="p-8 sm:p-12 md:p-16 rounded-3xl bg-black/60 border border-amber-400/30 backdrop-blur-2xl shadow-2xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-                <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-48 h-48 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-
-                <blockquote className="font-serif italic text-2xl sm:text-4xl md:text-5xl font-medium text-white leading-relaxed tracking-wide drop-shadow-md">
-                  "{activeMessage?.text || settings.broadcastTicker || currentQuote?.quote || event.description || event.title}"
-                </blockquote>
-
-                {(activeMessage?.category || (settings.broadcastTicker && !activeMessage) || currentQuote?.author || event.hostName) && (
-                  <div className="mt-8 pt-6 border-t border-white/10 flex items-center justify-center gap-3">
-                    <span className="h-0.5 w-8 bg-amber-400/60" />
-                    <p className="text-base sm:text-xl font-bold tracking-widest text-amber-300 uppercase">
-                      {activeMessage
-                        ? activeMessage.category === 'honra'
-                          ? 'Mesa de Honra'
-                          : activeMessage.category
-                        : settings.broadcastTicker
-                        ? 'Organização do Evento'
-                        : currentQuote?.author || event.hostName}
-                    </p>
-                    <span className="h-0.5 w-8 bg-amber-400/60" />
-                  </div>
-                )}
+          {currentSceneType === 'tribute' && (
+            <div className="w-full max-w-4xl mx-auto text-center space-y-5 px-4">
+              <h2 className="font-serif text-3xl sm:text-5xl text-white">Avisos da organização</h2>
+              <div data-scene-card key={announcement ?? 'empty'} className="rounded-3xl px-6 py-8 sm:p-12">
+                <p className="text-xl sm:text-4xl leading-snug text-white">
+                  {announcement || 'Acompanha as indicações da organização.'}
+                </p>
               </div>
+            </div>
+          )}
+
+          {currentSceneType === 'fun_quote' && (
+            <div className="w-full max-w-4xl mx-auto text-center space-y-5 px-4">
+              <h2 className="font-serif text-3xl sm:text-5xl text-white">Palavras para esta noite</h2>
+              <figure data-scene-card key={currentQuote?.id ?? 'empty'} className="rounded-3xl px-6 py-8 sm:p-12">
+                <blockquote className="font-serif text-xl sm:text-4xl leading-snug text-white">
+                  {currentQuote?.quote || 'Que bom podermos partilhar este momento.'}
+                </blockquote>
+                {currentQuote?.author && <figcaption className="mt-4 text-base sm:text-xl text-amber-200">{currentQuote.author}</figcaption>}
+              </figure>
+            </div>
+          )}
+
+          {currentSceneType === 'gratitude' && (
+            <div className="w-full max-w-5xl mx-auto text-center space-y-5 px-4">
+              <p className="text-sm sm:text-lg font-semibold tracking-widest uppercase text-amber-200">{event.title}</p>
+              <h2 className="font-serif text-4xl sm:text-7xl text-white">Obrigado pela vossa presença</h2>
+              <p className="text-base sm:text-2xl text-amber-100">Foi um prazer partilhar esta noite convosco.</p>
             </div>
           )}
         </section>

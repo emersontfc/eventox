@@ -678,7 +678,7 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
             <span className="text-2xl">❓</span>
             <h3 className="text-lg font-bold text-white mt-1">Pergunta ao Anfitrião</h3>
             <p className="text-xs text-neutral-400">
-              Tens uma pergunta especial ou curiosidade para o homenageado?
+              Tens uma pergunta para o formando ou para a organização?
             </p>
           </div>
 
