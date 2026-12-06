@@ -132,13 +132,18 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [liveQuoteIndex, setLiveQuoteIndex] = useState(0);
   const [contentPage, setContentPage] = useState(0);
   const [previewMode, setPreviewMode] = useState(false);
+  const [previewScene, setPreviewScene] = useState<string | null>(null);
   const [welcomeOverlayGuest, setWelcomeOverlayGuest] = useState<ScreenData['recentArrivals'][number] | null>(null);
   const knownArrivalIdsRef = useRef<Set<number> | null>(null);
   const welcomeTimerRef = useRef<number | null>(null);
-  const activeScene = screenData?.settings.activeSceneId;
+  const activeScene = previewScene ?? screenData?.settings.activeSceneId;
 
   useEffect(() => {
-    setPreviewMode(new URLSearchParams(window.location.search).get('preview') === '1');
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('preview') === '1') {
+      setPreviewMode(true);
+      setPreviewScene(query.get('scene') || null);
+    }
   }, []);
 
   useEffect(() => {
@@ -217,13 +222,13 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     }
   }, [audioEnabled]);
 
-  const fetchScreenData = useCallback(async (currentSlug: string) => {
+  const fetchScreenData = useCallback(async (currentSlug: string, previewOnly = false) => {
     if (!currentSlug) return;
     screenRequest.current?.abort();
     const controller = new AbortController();
     screenRequest.current = controller;
     try {
-      const res = await fetch(`/api/screen/${encodeURIComponent(currentSlug)}`, {
+      const res = await fetch(`/api/screen/${encodeURIComponent(currentSlug)}${previewOnly ? '?preview=1' : ''}`, {
         cache: 'no-store', signal: controller.signal,
       });
       if (!res.ok) throw new Error('Falha ao carregar ecrã');
@@ -263,8 +268,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
   useEffect(() => {
     if (!slug) return;
-    const refresh = () => void fetchScreenData(slug);
-    refresh();
+    const refresh = () => void fetchScreenData(slug, Boolean(previewScene));
 
     let eventSource: EventSource | null = null;
     let pollInterval: number | undefined;
@@ -281,6 +285,17 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       if (document.visibilityState === 'visible') refresh();
     };
 
+    if (previewScene) {
+      startPolling();
+      window.addEventListener('online', refresh);
+      return () => {
+        stopPolling();
+        window.removeEventListener('online', refresh);
+        screenRequest.current?.abort();
+      };
+    }
+
+    refresh();
     try {
       eventSource = new EventSource(`/api/screen/${encodeURIComponent(slug)}/stream`);
       eventSource.onopen = () => { stopPolling(); refresh(); };
@@ -319,7 +334,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       screenRequest.current?.abort();
       screenRequest.current = null;
     };
-  }, [slug, fetchScreenData]);
+  }, [slug, fetchScreenData, previewScene]);
 
   const projectionExpiry = screenData?.projection?.expiresAt ?? 0;
   const projectionId = screenData?.projection?.id;
@@ -435,6 +450,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
   // Keyboard navigation
   useEffect(() => {
+    if (previewMode) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'f' || e.key === 'F') {
         toggleFullscreen();
@@ -442,7 +458,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [previewMode]);
 
   const handleMouseMove = () => {
     setShowControls(true);
@@ -470,7 +486,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           <AlertTriangle className="mx-auto h-12 w-12 text-rose-400 mb-4" />
           <p className="text-lg">{error}</p>
           <button
-            onClick={() => fetchScreenData(slug)}
+            onClick={() => fetchScreenData(slug, Boolean(previewScene))}
             className="mt-6 rounded-xl bg-amber-500 px-6 py-2.5 text-slate-950 font-bold hover:bg-amber-400 transition"
           >
             Tentar Novamente
@@ -482,7 +498,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
   const { event, settings, activeMessage, quotes = [], photos = [], program = [], recentArrivals = [], activeGameSession, interactions,
     projection, liveProgram, livePoll } = screenData!;
-  const rawSceneId = settings.activeSceneId || 'welcome';
+  const rawSceneId = activeScene || 'welcome';
   const currentSceneType =
     rawSceneId === 'fun_quote' ? 'tribute' :
     rawSceneId === 'qr_code' ? 'welcome' :
@@ -552,14 +568,14 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           </button>
         </div>
 
-        {projection && (
+        {projection && !previewScene && (
           <div className="projection-scene">
             <ProjectionPreview key={projection.id} item={projection} live />
           </div>
         )}
 
         {/* Emergency Mode Alert Banner */}
-        {settings.emergencyMode && (
+        {settings.emergencyMode && !previewScene && (
           <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-red-950/98 p-12 text-center backdrop-blur-xl animate-pulse">
             <AlertTriangle className="h-24 w-24 text-red-400 mb-6 animate-bounce" />
             <h1 className="text-4xl md:text-7xl font-black uppercase tracking-widest text-white mb-4">

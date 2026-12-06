@@ -78,7 +78,7 @@ async function studioRequest(url: string, init: RequestInit) {
   return response;
 }
 
-function StudioPreview({ slug }: { slug: string }) {
+function StudioMonitor({ slug, title, sceneId }: { slug: string; title: string; sceneId?: string }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
 
@@ -90,9 +90,11 @@ function StudioPreview({ slug }: { slug: string }) {
     return () => observer.disconnect();
   }, []);
 
+  const query = new URLSearchParams({ preview: '1' });
+  if (sceneId) query.set('scene', sceneId);
   return (
     <div className="studio-preview-frame" ref={viewport}>
-      <iframe title="Prévia do ecrã em direto" src={`/${encodeURIComponent(slug)}/screen?preview=1`}
+      <iframe title={title} tabIndex={-1} src={`/${encodeURIComponent(slug)}/screen?${query}`}
         width={1280} height={720} style={{ transform: `scale(${scale})` }} />
     </div>
   );
@@ -112,6 +114,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [stagedSceneId, setStagedSceneId] = useState('');
   const [sceneBusy, setSceneBusy] = useState(false);
   const [syncMode, setSyncMode] = useState<'connecting' | 'live' | 'polling'>('connecting');
+  const studioRequestRef = useRef<AbortController | null>(null);
   const [tickerInput, setTickerInput] = useState('');
   const [emergencyText, setEmergencyText] = useState('Atenção a todos os presentes: por favor aguardem instruções da organização.');
   const [nowTime, setNowTime] = useState(Date.now());
@@ -174,35 +177,43 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
 
   // Load screen state, games and messages
   const loadStudioState = useCallback(async () => {
+    studioRequestRef.current?.abort();
+    const controller = new AbortController();
+    studioRequestRef.current = controller;
+    const { signal } = controller;
     try {
       const [screenRes, gamesRes, msgRes] = await Promise.all([
-        fetch(`/api/screen/${slug}`, { cache: 'no-store' }),
-        fetch(`/api/games/${slug}`, { cache: 'no-store' }),
-        fetch(`/api/screen/${slug}/messages`, { cache: 'no-store' }),
+        fetch(`/api/screen/${slug}`, { cache: 'no-store', signal }),
+        fetch(`/api/games/${slug}`, { cache: 'no-store', signal }),
+        fetch(`/api/screen/${slug}/messages`, { cache: 'no-store', signal }),
       ]);
 
       if (screenRes.ok) {
         const sData = (await screenRes.json()) as any;
+        if (signal.aborted) return;
         setScreenData(sData);
         setStagedSceneId(sData.settings?.stagedSceneId || '');
       }
 
       if (gamesRes.ok) {
         const gData = (await gamesRes.json()) as any;
+        if (signal.aborted) return;
         setGames(gData.games || []);
         setActiveSession(gData.activeSession || null);
       }
 
       if (msgRes.ok) {
         const mData = (await msgRes.json()) as any;
+        if (signal.aborted) return;
         setMessages(mData.messages || []);
       }
 
       if (!screenRes.ok) throw new Error('Não foi possível sincronizar o ecrã.');
     } catch (err: any) {
-      setError(err.message || 'Erro ao sincronizar com o Estúdio Live');
+      if (!signal.aborted) setError(err.message || 'Erro ao sincronizar com o Estúdio Live');
     } finally {
-      setLoading(false);
+      if (studioRequestRef.current === controller) studioRequestRef.current = null;
+      if (!signal.aborted) setLoading(false);
     }
   }, [slug]);
 
@@ -238,10 +249,11 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     return () => {
       if (eventSource) eventSource.close();
       if (fallbackInterval) clearInterval(fallbackInterval);
+      studioRequestRef.current?.abort();
     };
   }, [slug, loadStudioState]);
 
-  async function changeScene(action: 'set-scene' | 'stage-scene' | 'publish-staged', sceneId?: string) {
+  async function changeScene(action: 'set-scene' | 'stage-scene' | 'publish-staged' | 'discard-staged', sceneId?: string) {
     setSceneBusy(true);
     setError(null);
     try {
@@ -253,6 +265,9 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       if (action === 'stage-scene') {
         setStagedSceneId(sceneId ?? '');
         showToast(`${sceneTitle(sceneId ?? '')} preparada.`);
+      } else if (action === 'discard-staged') {
+        setStagedSceneId('');
+        showToast('Prévia descartada.');
       } else {
         if (action === 'publish-staged') setStagedSceneId('');
         showToast(`${sceneTitle(sceneId ?? stagedSceneId)} enviada para o ecrã.`);
@@ -260,6 +275,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       await loadStudioState();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Não foi possível atualizar a cena.');
+      if (action === 'discard-staged') await loadStudioState();
     } finally {
       setSceneBusy(false);
     }
@@ -623,7 +639,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
 
             {/* Video mirror frame */}
             <div className="relative rounded-2xl overflow-hidden border-2 border-rose-500/40 shadow-2xl bg-black">
-              <StudioPreview slug={slug} />
+              <StudioMonitor slug={slug} title="Ecrã no ar" />
             </div>
 
             {/* Playback Controls & Timeline Bar */}
@@ -670,53 +686,59 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           </div>
 
           {/* RIGHT COLUMN: PREVIEW & MASTER RUNDOWN */}
-          <div className="lg:col-span-6 min-w-0 space-y-4">
-            {/* Cue Box (Cena em Preparação) */}
-            <div className={`p-4 rounded-2xl border transition-all ${
-              stagedSceneId
-                ? 'bg-emerald-950/40 border-emerald-500/60 shadow-xl'
-                : 'bg-slate-900 border-white/10'
-            }`}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <span className={`h-2.5 w-2.5 rounded-full ${stagedSceneId ? 'bg-emerald-400 animate-ping' : 'bg-neutral-600'}`} />
-                  <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
-                    PREVIEW · EM PREPARAÇÃO
-                  </span>
-                </div>
-                {stagedSceneId && (
-                  <button
-                    onClick={() => setStagedSceneId('')}
-                    className="text-[10px] text-neutral-400 hover:text-white cursor-pointer"
-                  >
-                    Descartar
-                  </button>
-                )}
+          <div className="lg:col-span-6 min-w-0 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <div className="flex items-center gap-2">
+                <span className={`h-3 w-3 rounded-full ${stagedSceneId ? 'bg-emerald-400' : 'bg-neutral-600'}`} />
+                <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-emerald-300">
+                  Em preparação
+                </h3>
               </div>
+              {stagedSceneId && (
+                <button
+                  type="button"
+                  disabled={sceneBusy}
+                  onClick={() => void changeScene('discard-staged', stagedSceneId)}
+                  className="text-xs text-neutral-400 hover:text-white cursor-pointer"
+                >
+                  Descartar
+                </button>
+              )}
+            </div>
 
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <h4 className="text-base sm:text-lg font-bold text-white truncate">
-                    {stagedSceneId ? sceneTitle(stagedSceneId) : 'Nenhuma cena na prévia'}
-                  </h4>
-                  <p className="text-xs text-neutral-400 truncate">
-                    {stagedSceneId
-                      ? sceneLibrary.find(s => s.id === stagedSceneId)?.desc
-                      : 'Clica em "Prévia" em qualquer cena da lista abaixo para preparar a transição.'}
-                  </p>
+            <div className="relative rounded-2xl overflow-hidden border-2 border-emerald-500/40 bg-black">
+              {stagedSceneId ? (
+                <StudioMonitor slug={slug} title={`Prévia de ${sceneTitle(stagedSceneId)}`} sceneId={stagedSceneId} />
+              ) : (
+                <div className="studio-preview-frame grid place-items-center px-4 text-center text-sm text-neutral-400">
+                  Seleciona «Prévia» numa cena para a ver aqui.
                 </div>
+              )}
+            </div>
 
-                {stagedSceneId && (
+            {stagedSceneId && (
+              <div className="p-4 rounded-2xl border bg-emerald-950/40 border-emerald-500/60">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h4 className="text-base sm:text-lg font-bold text-white truncate">
+                      {sceneTitle(stagedSceneId)}
+                    </h4>
+                    <p className="text-xs text-neutral-400 truncate">
+                      {sceneLibrary.find(s => s.id === stagedSceneId)?.desc}
+                    </p>
+                  </div>
+
                   <button
+                    type="button"
                     disabled={sceneBusy}
                     onClick={handlePublishStaged}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black text-xs uppercase tracking-widest shadow-xl shadow-emerald-500/25 transition cursor-pointer flex items-center justify-center gap-2 shrink-0 animate-pulse"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black text-xs uppercase tracking-widest shadow-xl shadow-emerald-500/25 transition cursor-pointer flex items-center justify-center gap-2 shrink-0"
                   >
-                    <Radio size={14} /> CUT / AO VIVO ➔
+                    <Radio size={14} /> Enviar para o ar
                   </button>
-                )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Master Rundown List (01 a 10) */}
             <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">

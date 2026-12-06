@@ -27,10 +27,12 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     }
 
     const now = new Date().toISOString();
+    const previewOnly = new URL(request.url).searchParams.get('preview') === '1';
 
     // 1. Screen settings with server-authoritative defaults
     let [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, event.id)).limit(1);
     if (!settings) {
+      if (previewOnly) return NextResponse.json({ error: 'Ecrã ainda não inicializado.' }, { status: 404 });
       [settings] = await db.insert(screenSettings).values({
         eventId: event.id,
         activeSceneId: 'welcome',
@@ -59,6 +61,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
 
     // Server-authoritative auto-advance for synchronized studio broadcast
     if (
+      !previewOnly &&
       settings &&
       settings.autoRotate &&
       !settings.isPaused &&
@@ -410,17 +413,24 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     }
 
     // 2. Stage a scene (prepare in draft without publishing to TV)
-    if (action === 'stage-scene' && body.sceneId) {
-      await db
+    if ((action === 'stage-scene' && body.sceneId) || action === 'discard-staged') {
+      const stagedSceneId = action === 'stage-scene' ? body.sceneId ?? null : null;
+      const stageStatus = stagedSceneId ? 'pronto' : 'no_ar';
+      const [updated] = await db
         .update(screenSettings)
         .set({
-          stagedSceneId: body.sceneId,
-          stageStatus: 'pronto',
+          stagedSceneId,
+          stageStatus,
+          version: sql`coalesce(${screenSettings.version}, 0) + 1`,
           updatedAt: now,
         })
-        .where(eq(screenSettings.eventId, eventId));
+        .where(action === 'discard-staged' && body.sceneId
+          ? and(eq(screenSettings.eventId, eventId), eq(screenSettings.stagedSceneId, body.sceneId))
+          : eq(screenSettings.eventId, eventId))
+        .returning({ version: screenSettings.version });
+      if (!updated) return NextResponse.json({ error: 'A prévia mudou. Confere a cena preparada.' }, { status: 409 });
 
-      return NextResponse.json({ ok: true, stagedSceneId: body.sceneId, stageStatus: 'pronto' });
+      return NextResponse.json({ ok: true, stagedSceneId, stageStatus, version: updated.version });
     }
 
     // 3. Publish staged scene to TV ("Enviar para o Ar")
