@@ -4,18 +4,35 @@ export const galaScenes = [
     title: 'Entrada solene',
     desc: 'Recebamos o formando com uma salva de palmas.',
     icon: '✦',
+    sound: 'fanfare',
   },
   {
     id: 'gala_brinde',
     title: 'Brinde de celebração',
     desc: 'Celebremos juntos esta conquista.',
     icon: '🥂',
+    sound: 'reveal',
   },
   {
     id: 'gala_fotos',
     title: 'Sessão de fotografias',
     desc: 'Sigam as indicações da equipa de fotografia.',
     icon: '📷',
+    sound: 'photo',
+  },
+  {
+    id: 'gala_servico',
+    title: 'Pausa para o serviço',
+    desc: 'A equipa vai servir as mesas. Podem permanecer nos vossos lugares.',
+    icon: '🍽️',
+    sound: 'service',
+  },
+  {
+    id: 'gala_foto_grupo',
+    title: 'Fotografia de grupo',
+    desc: 'Reúnam-se para a fotografia e sigam as indicações da equipa.',
+    icon: '📸',
+    sound: 'photo',
   },
 ] as const;
 
@@ -23,6 +40,10 @@ export type GalaScene = typeof galaScenes[number];
 
 export function getGalaScene(id: string | null | undefined) {
   return galaScenes.find(scene => scene.id === id);
+}
+
+export function isManualScreenScene(id: string | null | undefined) {
+  return id === 'wordcloud' || !!getGalaScene(id);
 }
 
 export function galaSceneMessage(scene: GalaScene, hostName: string) {

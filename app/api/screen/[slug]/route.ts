@@ -5,14 +5,14 @@ import {
   galleryMedia, quotesLibrary, guests, guestTables, settings as siteSettings,
   gameSessions, gameQuestions, gameParticipants, liveInteractions
 } from '@/db/schema';
-import { eq, and, desc, asc, ne, sql } from 'drizzle-orm';
+import { eq, and, desc, asc, ne, sql, inArray } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
 import { readProgram } from '@/lib/event-program-server';
 import { readActiveProjection } from '@/lib/projection-server';
 import { getPublicLivePoll } from '@/lib/live-voting-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
-import { getGalaScene } from '@/lib/gala-scenes';
+import { isManualScreenScene } from '@/lib/gala-scenes';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +69,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       !settings.isPaused &&
       !settings.holdScene &&
       !settings.emergencyMode &&
-      !getGalaScene(settings.activeSceneId) &&
+      !isManualScreenScene(settings.activeSceneId) &&
       settings.sceneStartedAt
     ) {
       const started = new Date(settings.sceneStartedAt).getTime();
@@ -268,13 +268,16 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     const approvedInteractions = await db
       .select()
       .from(liveInteractions)
-      .where(and(eq(liveInteractions.eventId, event.id), eq(liveInteractions.status, 'aprovado')))
+      .where(and(eq(liveInteractions.eventId, event.id), eq(liveInteractions.status, 'aprovado'), ne(liveInteractions.type, 'wordcloud')))
       .orderBy(desc(liveInteractions.votes), desc(liveInteractions.id))
       .limit(40);
 
-    const wordCloudItems = approvedInteractions
-      .filter((i: any) => i.type === 'wordcloud')
-      .map((i: any) => ({ word: i.content, count: Math.max(1, i.votes || 1) }));
+    const visibleWords: Array<{ word: string; votes: number | null }> = await db.select({ word: liveInteractions.content, votes: liveInteractions.votes })
+      .from(liveInteractions)
+      .where(and(eq(liveInteractions.eventId, event.id), eq(liveInteractions.type, 'wordcloud'),
+        inArray(liveInteractions.status, ['aprovado', 'exibido'])))
+      .orderBy(desc(liveInteractions.votes), desc(liveInteractions.id));
+    const wordCloudItems = visibleWords.map(({ word, votes }) => ({ word, count: Math.max(1, votes || 1) }));
 
     const pollItems = approvedInteractions
       .filter((i: any) => i.type === 'poll')

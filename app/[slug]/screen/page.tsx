@@ -6,7 +6,8 @@ import type { LivePoll } from '@/lib/live-voting';
 import { projectorFrame, PROJECTOR_HEARTBEAT_MS } from '@/lib/projector-status';
 import ProjectionPreview from '@/components/ProjectionPreview';
 import GalaStageScene from '@/components/GalaStageScene';
-import { getGalaScene } from '@/lib/gala-scenes';
+import { getGalaScene, type GalaScene } from '@/lib/gala-scenes';
+import { wordCloudJoinPath } from '@/lib/word-cloud';
 import sceneStyles from '@/components/screen-scene.module.css';
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
@@ -17,6 +18,8 @@ import {
   Trophy, Flame, CheckCircle, BarChart3, Cloud, MessageSquare
 } from 'lucide-react';
 import QRCode from 'qrcode';
+
+const WORDS_PER_PAGE = 6;
 
 interface ScreenData {
   projection?: ActiveProjection | null;
@@ -134,6 +137,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(false);
+  const [wordCloudQr, setWordCloudQr] = useState('');
   const [qrJoinDataUrl, setQrJoinDataUrl] = useState<string>('');
   const [liveQuoteIndex, setLiveQuoteIndex] = useState(0);
   const [contentPage, setContentPage] = useState(0);
@@ -163,9 +167,9 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
   useEffect(() => {
     setContentPage(0);
-    if (activeScene !== 'schedule' && activeScene !== 'gallery_mural') return;
+    if (activeScene !== 'schedule' && activeScene !== 'gallery_mural' && activeScene !== 'wordcloud') return;
     if (screenData?.settings.isPaused || screenData?.settings.holdScene) return;
-    const timer = window.setInterval(() => setContentPage(page => page + 1), 6500);
+    const timer = window.setInterval(() => setContentPage(page => page + 1), activeScene === 'wordcloud' ? 8500 : 6500);
     return () => window.clearInterval(timer);
   }, [activeScene, screenData?.settings.isPaused, screenData?.settings.holdScene]);
 
@@ -184,6 +188,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const previousCue = useRef<string | null>(null);
 
   // Unwrap params
   useEffect(() => {
@@ -191,17 +196,10 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   }, [params]);
 
   // Synthesized Web Audio Sound Generator (No external MP3 files needed)
-  const playChime = useCallback((type: 'tick' | 'reveal' | 'fanfare') => {
-    if (!audioEnabled) return;
+  const playChime = useCallback((type: 'tick' | GalaScene['sound']) => {
+    const ctx = audioContextRef.current;
+    if (ctx?.state !== 'running') return;
     try {
-      if (!audioContextRef.current) {
-        audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
-      const ctx = audioContextRef.current;
-      if (ctx.state === 'suspended') {
-        ctx.resume();
-      }
-
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -231,11 +229,54 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
         osc.start(now);
         osc.stop(now + 0.8);
+      } else {
+        const notes = type === 'service' ? [659.25, 523.25] : [784, 1046.5, 1318.5];
+        notes.forEach((note, index) => osc.frequency.setValueAtTime(note, now + index * 0.12));
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        osc.start(now);
+        osc.stop(now + 0.48);
       }
     } catch {
       // Audio not permitted yet
     }
-  }, [audioEnabled]);
+  }, []);
+
+  async function toggleAudio() {
+    if (audioEnabled) {
+      setAudioEnabled(false);
+      return;
+    }
+    try {
+      audioContextRef.current ??= new (window.AudioContext || (window as any).webkitAudioContext)();
+      await audioContextRef.current.resume();
+      setAudioEnabled(true);
+      playChime('tick');
+    } catch {
+      setAudioEnabled(false);
+    }
+  }
+
+  const cutAt = screenData?.settings.sceneStartedAt;
+  const liveScene = screenData?.settings.activeSceneId;
+  const sceneObscured = !!(screenData?.projection || screenData?.settings.emergencyMode);
+  useEffect(() => {
+    if (!liveScene || !cutAt || previewMode) return;
+    const cue = `${liveScene}:${cutAt}`;
+    const previous = previousCue.current;
+    previousCue.current = cue;
+    if (!previous || previous === cue || !audioEnabled || sceneObscured) return;
+    const scene = getGalaScene(liveScene);
+    if (scene) playChime(scene.sound);
+  }, [audioEnabled, cutAt, liveScene, playChime, previewMode, sceneObscured]);
+
+  useEffect(() => {
+    if (!slug || activeScene !== 'wordcloud') return;
+    let current = true;
+    QRCode.toDataURL(new URL(wordCloudJoinPath(slug), window.location.origin).href, { width: 500, margin: 4 })
+      .then(url => { if (current) setWordCloudQr(url); }).catch(() => {});
+    return () => { current = false; setWordCloudQr(''); };
+  }, [activeScene, slug]);
 
   const fetchScreenData = useCallback(async (currentSlug: string, stagedScene: string | null = null) => {
     if (!currentSlug) return;
@@ -479,14 +520,14 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       const remaining = Math.max(0, timeLimit - elapsed);
       setQuestionSecondsRemaining(remaining);
       if (remaining <= 3 && remaining > 0) {
-        playChime('tick');
+        if (audioEnabled) playChime('tick');
       }
     };
 
     updateTimer();
     const timerInterval = setInterval(updateTimer, 500);
     return () => clearInterval(timerInterval);
-  }, [screenData?.activeGameSession, playChime]);
+  }, [screenData?.activeGameSession, audioEnabled, playChime]);
 
   // Fullscreen toggle
   const toggleFullscreen = async () => {
@@ -572,6 +613,9 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const announcement = showTicker ? settings.broadcastTicker : activeMessage?.text;
   const programPage = (contentPage % Math.max(1, Math.ceil(program.length / 4))) * 4;
   const galleryItem = photos[contentPage % photos.length];
+  const words = interactions?.wordCloud ?? [];
+  const wordPages = Math.max(1, Math.ceil(words.length / WORDS_PER_PAGE));
+  const wordPage = (contentPage % wordPages) * WORDS_PER_PAGE;
 
   // Cinematic themes
   const themeClass =
@@ -616,10 +660,8 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           }`}
         >
           <button
-            onClick={() => {
-              setAudioEnabled(!audioEnabled);
-              if (!audioEnabled) playChime('tick');
-            }}
+            onClick={toggleAudio}
+            aria-pressed={audioEnabled}
             className={`flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold backdrop-blur-md transition shadow-lg ${
               audioEnabled
                 ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300'
@@ -980,37 +1022,22 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
             </div>
           )}
 
-          {/* 5. SCENE: WORD CLOUD */}
           {currentSceneType === 'wordcloud' && (
-            <div className="w-full max-w-5xl mx-auto text-center space-y-6 animate-in fade-in">
-              <span className="text-xs font-bold tracking-widest text-amber-400 uppercase">
-                ✦ NUVEM DE PALAVRAS COLETIVA ✦
-              </span>
-              <h2 className="text-3xl sm:text-5xl font-black text-white">
-                Como os convidados definem esta noite
-              </h2>
-
-              <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 pt-8 max-w-4xl mx-auto">
-                {interactions?.wordCloud && interactions.wordCloud.length > 0 ? (
-                  interactions.wordCloud.map((w, idx) => {
-                    const sizes = ['text-xl', 'text-2xl', 'text-4xl', 'text-5xl', 'text-6xl'];
-                    const colors = ['text-white', 'text-amber-400', 'text-amber-200', 'text-emerald-300', 'text-amber-300'];
-                    const sizeClass = sizes[Math.min(sizes.length - 1, w.count - 1)] || 'text-2xl';
-                    const colorClass = colors[idx % colors.length];
-                    return (
-                      <span
-                        key={w.word}
-                        data-word
-                        className={`font-serif font-black tracking-tight ${sizeClass} ${colorClass} drop-shadow-md hover:scale-110 transition duration-300`}
-                      >
-                        {w.word}
-                      </span>
-                    );
-                  })
-                ) : (
-                  <p className="text-neutral-400 italic">Envia a tua palavra em /{slug}/join!</p>
-                )}
+            <div className={sceneStyles.wordCloudStage}>
+              <div className={sceneStyles.wordCloudMain}>
+                <h2>Nuvem de Palavras</h2>
+                <p>Como descreves esta noite?</p>
+                <div className={sceneStyles.wordCloudWords}>
+                  {words.slice(wordPage, wordPage + WORDS_PER_PAGE).map(word => (
+                    <span key={word.word} data-word data-popular={word.count > 1}>{word.word}</span>
+                  ))}
+                  {!words.length && <p>O que gostarias de partilhar?</p>}
+                </div>
               </div>
+              <aside className={sceneStyles.wordCloudJoin}>
+                {wordCloudQr && <img src={wordCloudQr} alt="QR para enviar uma frase à Nuvem de Palavras" />}
+                <a href={wordCloudJoinPath(slug)} target="_blank" rel="noreferrer">Envia a tua frase</a>
+              </aside>
             </div>
           )}
 

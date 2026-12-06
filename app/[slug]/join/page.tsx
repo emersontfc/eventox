@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import WordCloudGuestPanel from '@/components/WordCloudGuestPanel';
 import PollGuestPanel from '@/components/PollGuestPanel';
 import {
   Trophy, Sparkles, Users, Send, CheckCircle2, XCircle,
@@ -57,8 +58,6 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
 
   // Other tabs
   const [activeTab, setActiveTab] = useState<'quiz' | 'poll' | 'wordcloud' | 'qa'>('quiz');
-  const [wordInput, setWordInput] = useState('');
-  const [wordSubmitted, setWordSubmitted] = useState(false);
   const [qaInput, setQaInput] = useState('');
   const [qaSubmitted, setQaSubmitted] = useState(false);
 
@@ -74,6 +73,7 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
         const urlParams = new URLSearchParams(window.location.search);
         const urlPin = urlParams.get('pin');
         if (urlPin) setPin(urlPin);
+        if (urlParams.get('tab') === 'wordcloud') setActiveTab('wordcloud');
 
         // Check localStorage for remembered session
         const saved = localStorage.getItem(`eventox_player_${cleanSlug}`);
@@ -247,28 +247,6 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
     }
   };
 
-  // Word Cloud Submission
-  const handleSendWord = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!wordInput.trim()) return;
-
-    try {
-      await fetch(`/api/games/${slug}/interactions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'submit',
-          type: 'wordcloud',
-          content: wordInput.trim(),
-          senderName: participant?.nickname || nickname || 'Convidado',
-          tableNumber: participant?.tableNumber || tableNumber || null,
-        }),
-      });
-      setWordSubmitted(true);
-      setWordInput('');
-    } catch {}
-  };
-
   // Q&A Question Submission
   const handleSendQa = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -306,14 +284,14 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
     lastQuestionIdRef.current = null;
   };
 
-  if (!joined && activeTab === 'poll') {
+  if (!joined && (activeTab === 'poll' || activeTab === 'wordcloud')) {
     return (
       <main className="min-h-screen bg-slate-950 p-5">
         <div className="mx-auto max-w-md space-y-4">
           <button type="button" className="min-h-11 text-amber-300" onClick={() => setActiveTab('quiz')}>
             Voltar ao quiz
           </button>
-          <PollGuestPanel slug={slug} />
+          {activeTab === 'wordcloud' ? <WordCloudGuestPanel slug={slug} /> : <PollGuestPanel slug={slug} />}
         </div>
       </main>
     );
@@ -338,6 +316,10 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
           <button type="button" className="mt-3 min-h-11 px-4 text-sm text-amber-300 underline"
             onClick={() => setActiveTab('poll')}>
             Ver votação ao vivo
+          </button>
+          <button type="button" className="mt-3 min-h-11 px-4 text-sm text-cyan-300 underline"
+            onClick={() => setActiveTab('wordcloud')}>
+            Nuvem de Palavras
           </button>
         </div>
 
@@ -660,51 +642,8 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
         </main>
       )}
 
-      {/* TAB 2: WORD CLOUD SUBMISSION */}
       {activeTab === 'wordcloud' && (
-        <main className="flex-1 flex flex-col justify-center my-auto w-full max-w-md mx-auto p-4 rounded-3xl bg-slate-900 border border-white/10 space-y-4">
-          <div className="text-center">
-            <span className="text-2xl">☁️</span>
-            <h3 className="text-lg font-bold text-white mt-1">Nuvem de Palavras</h3>
-            <p className="text-xs text-neutral-400">
-              Em uma palavra, como defines esta noite inesquecível?
-            </p>
-          </div>
-
-          {wordSubmitted ? (
-            <div className="p-6 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-center space-y-2">
-              <CheckCircle2 size={36} className="text-emerald-400 mx-auto" />
-              <h4 className="text-sm font-bold text-white">Palavra Enviada!</h4>
-              <p className="text-xs text-neutral-300">
-                A tua palavra já foi adicionada à Nuvem no grande ecrã.
-              </p>
-              <button
-                onClick={() => setWordSubmitted(false)}
-                className="text-xs text-amber-400 underline mt-2 block mx-auto cursor-pointer"
-              >
-                Enviar outra palavra
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={handleSendWord} className="space-y-3">
-              <input
-                type="text"
-                required
-                maxLength={30}
-                value={wordInput}
-                onChange={(e) => setWordInput(e.target.value)}
-                placeholder="Ex: Orgulho, Inesquecível, Brilhante..."
-                className="w-full rounded-2xl bg-slate-950 border border-white/15 p-3.5 text-sm text-white placeholder-neutral-500"
-              />
-              <button
-                type="submit"
-                className="w-full py-3 rounded-2xl bg-amber-500 text-slate-950 font-bold text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 cursor-pointer"
-              >
-                Enviar para o Ecrã
-              </button>
-            </form>
-          )}
-        </main>
+        <main className="mx-auto w-full max-w-md py-2"><WordCloudGuestPanel slug={slug} /></main>
       )}
 
       {/* TAB 3: Q&A SUBMISSION */}

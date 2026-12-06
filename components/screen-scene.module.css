@@ -253,3 +253,67 @@
     transition: none !important;
   }
 }
+
+.wordCloudStage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(132px, 24%);
+  align-items: center;
+  gap: clamp(12px, 4vw, 60px);
+  width: min(100%, 1500px);
+  text-align: center;
+}
+
+.wordCloudMain h2 {
+  color: #fff;
+  font-size: clamp(1.65rem, 5.8vmin, 5rem);
+  font-weight: 900;
+}
+
+.wordCloudMain p, .wordCloudJoin a {
+  color: #d2fbff;
+  font-size: clamp(.9rem, 2.65vmin, 2.25rem);
+  font-weight: 650;
+}
+
+.wordCloudWords {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(5px, 1.25vmin, 14px);
+  margin-top: clamp(10px, 3vmin, 38px);
+}
+
+.content[data-scene="wordcloud"] .wordCloudWords [data-word] {
+  color: #defffb;
+  background: #11132e;
+  font-size: clamp(.95rem, 3vmin, 2.65rem);
+  font-weight: 750;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.content[data-scene="wordcloud"] .wordCloudWords [data-word]:nth-child(3n + 2) { color: #ffe19d; }
+.content[data-scene="wordcloud"] .wordCloudWords [data-word]:nth-child(3n) { color: #f3d2ff; }
+.content[data-scene="wordcloud"] .wordCloudWords [data-popular="true"] { border-width: 2px; }
+
+.wordCloudJoin {
+  display: grid;
+  justify-items: center;
+  gap: .7em;
+}
+
+.wordCloudJoin img {
+  width: min(100%, 32vh);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 8px;
+}
+
+.wordCloudJoin a { text-decoration: underline; text-underline-offset: .2em; }
+
+@media (max-width: 599px) and (orientation: portrait) {
+  .wordCloudStage { grid-template-columns: 1fr; gap: 16px; }
+  .wordCloudJoin img { width: min(36vw, 21vh); }
+}

@@ -15,7 +15,10 @@ import PollOperatorPanel from './PollOperatorPanel';
 import QuizQuestionEditor from './QuizQuestionEditor';
 import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import { projectorFrame, PROJECTOR_TIMEOUT_MS, type ProjectorReport } from '@/lib/projector-status';
-import { galaScenes, getGalaScene } from '@/lib/gala-scenes';
+import { wordCloudJoinPath } from '@/lib/word-cloud';
+import { galaScenes, isManualScreenScene } from '@/lib/gala-scenes';
+
+type WordCloudEntry = { id: number; content: string; votes: number; status: string };
 
 interface Scene {
   id: number;
@@ -108,6 +111,10 @@ function StudioMonitor({ slug, title, sceneId }: { slug: string; title: string; 
 
 export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [activeTab, setActiveTab] = useState<'monitor' | 'projection' | 'program' | 'polls' | 'games' | 'interactions' | 'messages'>('monitor');
+  const [wordEntries, setWordEntries] = useState<WordCloudEntry[] | null>(null);
+  const [wordCloudError, setWordCloudError] = useState('');
+  const [moderatingWord, setModeratingWord] = useState<number | null>(null);
+
   const [screenData, setScreenData] = useState<any>(null);
   const [games, setGames] = useState<Game[]>([]);
   const [activeSession, setActiveSession] = useState<GameSession | null>(null);
@@ -215,10 +222,13 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     studioRequestRef.current = controller;
     const { signal } = controller;
     try {
-      const [screenRes, gamesRes, msgRes] = await Promise.all([
+      const [screenRes, gamesRes, msgRes, wordsRes] = await Promise.all([
         fetch(`/api/screen/${slug}`, { cache: 'no-store', signal }),
         fetch(`/api/games/${slug}`, { cache: 'no-store', signal }),
         fetch(`/api/screen/${slug}/messages`, { cache: 'no-store', signal }),
+        activeTab === 'interactions'
+          ? fetch(`/api/games/${slug}/interactions?type=wordcloud&manage=1`, { cache: 'no-store', signal })
+          : null,
       ]);
 
       if (screenRes.ok) {
@@ -241,6 +251,13 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         setMessages(mData.messages || []);
       }
 
+      if (wordsRes) {
+        const data = await wordsRes.json() as { items?: WordCloudEntry[]; error?: string };
+        if (signal.aborted) return;
+        if (wordsRes.ok) setWordEntries(data.items ?? []);
+        setWordCloudError(wordsRes.ok ? '' : data.error || 'Não foi possível carregar as frases.');
+      }
+
       if (!screenRes.ok) throw new Error('Não foi possível sincronizar o ecrã.');
     } catch (err: any) {
       if (!signal.aborted) setError(err.message || 'Erro ao sincronizar com o Estúdio Live');
@@ -248,7 +265,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       if (studioRequestRef.current === controller) studioRequestRef.current = null;
       if (!signal.aborted) setLoading(false);
     }
-  }, [slug]);
+  }, [slug, activeTab]);
 
   // Connect SSE stream for instant updates
   useEffect(() => {
@@ -530,17 +547,20 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     }
   };
 
-  const handleModerateInteraction = async (id: number, status: 'aprovado' | 'rejeitado' | 'exibido') => {
+  const handleModerateInteraction = async (id: number, status: 'aprovado' | 'rejeitado') => {
+    setModeratingWord(id);
     try {
       await studioRequest(`/api/games/${slug}/interactions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'moderate', id, status }),
       });
-      showToast(`Item ${status === 'aprovado' ? 'aprovado' : status === 'exibido' ? 'projetado' : 'rejeitado'}!`);
-      loadStudioState();
-    } catch (e: any) {
-      setError(e.message);
+      showToast(status === 'aprovado' ? 'Frase aprovada para projeção.' : 'Frase removida da nuvem.');
+      await loadStudioState();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível atualizar a frase.');
+    } finally {
+      setModeratingWord(null);
     }
   };
 
@@ -583,7 +603,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   };
 
   const currentScene = screenData?.settings?.activeSceneId || 'welcome';
-  const manualGalaScene = Boolean(getGalaScene(currentScene));
+  const manualScene = isManualScreenScene(currentScene);
   const projectorPath = projector
     ? `/${encodeURIComponent(slug)}/screen#projector=${encodeURIComponent(projector.token)}`
     : null;
@@ -684,7 +704,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           {loading ? 'A ligar…' : !screenData ? 'Ecrã indisponível' : syncMode === 'live' ? 'Ligação em direto' : 'Atualização periódica'}
         </span>
         {screenData && <span>No ar <strong>{screenData.projection ? 'Projeção' : sceneTitle(currentScene)}</strong></span>}
-        {screenData && <span>{manualGalaScene || screenData.settings?.autoRotate === false
+        {screenData && <span>{manualScene || screenData.settings?.autoRotate === false
           ? 'Avanço manual' : isPaused ? 'Rotação em pausa' : 'Rotação ativa'}</span>}
         {isEmergency && <strong className="studio-alert-state">Alerta ativo</strong>}
       </div>
@@ -738,7 +758,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 </button>
                 <button
                   onClick={handleTogglePause}
-                  disabled={manualGalaScene}
+                  disabled={manualScene}
                   className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     isPaused
                       ? 'bg-amber-500 text-slate-950 border border-amber-400 shadow-lg shadow-amber-500/20'
@@ -758,7 +778,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               </div>
 
               {/* Countdown / Progress info */}
-              {!manualGalaScene && (
+              {!manualScene && (
                 <div className="text-xs text-neutral-400 flex items-center gap-2">
                   <span>⏱️ {isPaused ? 'Em pausa' : `Próxima cena em ${secondsRemaining}s`}</span>
                   <div className="w-24 h-2 rounded-full bg-white/10 overflow-hidden">
@@ -1224,43 +1244,62 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       )}
 
       {activeTab === 'interactions' && (
-        <div>
-          {/* Word Cloud & Q&A Moderation */}
-          <div className="rounded-2xl bg-slate-900 border border-white/10 p-5 space-y-4">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Cloud size={18} className="text-amber-400" />
-              Nuvem de Palavras & Moderação
+        <section className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="flex items-center gap-2 font-bold text-white">
+              <Cloud size={20} className="text-cyan-300" /> Nuvem de Palavras
             </h3>
-            <p className="text-xs text-neutral-400">
-              Palavras submetidas pelos convidados via telemóvel para a Nuvem de Palavras.
-            </p>
-
-            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-              {screenData?.interactions?.wordCloud && screenData.interactions.wordCloud.length > 0 ? (
-                screenData.interactions.wordCloud.map((item: any, idx: number) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between text-xs"
-                  >
-                    <span className="font-semibold text-white">
-                      "{item.word}" <b className="text-amber-400">({item.count}x)</b>
-                    </span>
-                    <button
-                      onClick={() => handlePublishScene('wordcloud')}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold text-[10px] cursor-pointer"
-                    >
-                      Projetar Nuvem
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <p className="text-xs text-neutral-500 italic p-4 text-center">
-                  Ainda não foram submetidas palavras. Os convidados podem submeter em /{slug}/join.
-                </p>
-              )}
-            </div>
+            <button type="button" disabled={sceneBusy} onClick={() => handlePublishScene('wordcloud')}
+              className="min-h-10 rounded-xl bg-cyan-300 px-4 text-sm font-bold text-slate-950 disabled:opacity-50">
+              Projetar nuvem
+            </button>
           </div>
-        </div>
+          <p className="text-sm text-slate-300">Partilha o link ou projeta o QR. Aprova as frases à medida que chegam.</p>
+          <div className="flex flex-wrap gap-2">
+            <a href={wordCloudJoinPath(slug)} target="_blank" rel="noreferrer" className="studio-control">
+              <ExternalLink size={15} /> Abrir formulário
+            </a>
+            <button type="button" className="studio-control" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(new URL(wordCloudJoinPath(slug), window.location.origin).href);
+                showToast('Link copiado.');
+              } catch {
+                setError('Não foi possível copiar. Abre o formulário para copiar o endereço.');
+              }
+            }}>
+              <Copy size={15} /> Copiar link
+            </button>
+          </div>
+
+          {wordCloudError && <p role="alert" className="text-sm text-rose-300">{wordCloudError}</p>}
+          <div className="max-h-96 space-y-2 overflow-y-auto">
+            {wordEntries?.map(item => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold text-white">{item.content}</p>
+                  <p className={item.status === 'pendente' ? 'text-xs text-amber-300' : 'text-xs text-cyan-200'}>
+                    {item.status === 'pendente' ? 'A aguardar aprovação' : 'Na nuvem'} · {item.votes} {item.votes === 1 ? 'envio' : 'envios'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {item.status === 'pendente' && <button type="button" disabled={moderatingWord !== null}
+                    onClick={() => handleModerateInteraction(item.id, 'aprovado')}
+                    className="min-h-10 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-slate-950 disabled:opacity-50">
+                    Aprovar
+                  </button>}
+                  <button type="button" disabled={moderatingWord !== null}
+                    onClick={() => handleModerateInteraction(item.id, 'rejeitado')}
+                    className="min-h-10 rounded-lg border border-white/20 px-3 text-xs font-semibold text-white disabled:opacity-50">
+                    {item.status === 'pendente' ? 'Rejeitar' : 'Retirar'}
+                  </button>
+                </div>
+              </div>
+            ))}
+            {!wordCloudError && !wordEntries?.length && <p className="p-4 text-center text-sm text-slate-400">
+              {wordEntries ? 'Ainda não chegaram frases.' : 'A carregar frases…'}
+            </p>}
+          </div>
+        </section>
       )}
 
       {/* TAB 4: GUESTBOOK MESSAGES & ANNOUNCEMENTS */}

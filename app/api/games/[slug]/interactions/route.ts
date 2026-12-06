@@ -1,13 +1,26 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db';
 import { events, liveInteractions, screenSettings } from '@/db/schema';
-import { eq, and, desc, sql } from 'drizzle-orm';
+import { eq, and, desc, inArray, ne, or, sql } from 'drizzle-orm';
 import { getEventMembershipContext, isEventAdmin } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
+import { WORD_CLOUD_MAX_LENGTH } from '@/lib/word-cloud';
 
 export const dynamic = 'force-dynamic';
 
-// GET: List interactions (Wordcloud words, Polls, Q&A)
+async function canModerate(slug: string) {
+  if (await isEventAdmin(slug, 'games:host')) return true;
+  const context = await getEventMembershipContext(slug);
+  return !!context && hasPermission(context.role, context.permissions, 'messages:moderate');
+}
+
+function refreshScreen(db: ReturnType<typeof getDb>, eventId: number, now: string) {
+  db.update(screenSettings)
+    .set({ version: sql`${screenSettings.version} + 1`, updatedAt: now })
+    .where(eq(screenSettings.eventId, eventId)).run();
+}
+
+// GET: List public interactions or the operator's moderation queue
 export async function GET(request: Request, context: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await context.params;
@@ -21,13 +34,22 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       return NextResponse.json({ error: 'Evento não encontrado.' }, { status: 404 });
     }
 
-    let query = db.select().from(liveInteractions).where(eq(liveInteractions.eventId, event.id));
+    const manage = searchParams.get('manage') === '1';
+    if (manage && !(await canModerate(slug))) {
+      return NextResponse.json({ error: 'Permissão insuficiente para moderar.' }, { status: 403 });
+    }
 
-    const rows = await query.orderBy(desc(liveInteractions.votes), desc(liveInteractions.id)).limit(100);
+    const visible = inArray(liveInteractions.status, ['aprovado', 'exibido']);
+    const rows = await db.select().from(liveInteractions).where(and(
+      eq(liveInteractions.eventId, event.id),
+      typeFilter ? eq(liveInteractions.type, typeFilter) : undefined,
+      manage ? ne(liveInteractions.status, 'rejeitado') : or(ne(liveInteractions.type, 'wordcloud'), visible),
+    )).orderBy(
+      manage ? desc(sql`${liveInteractions.status} = 'pendente'`) : desc(liveInteractions.votes),
+      desc(liveInteractions.id),
+    ).limit(100);
 
-    const filtered = typeFilter ? rows.filter((r: any) => r.type === typeFilter) : rows;
-
-    return NextResponse.json({ items: filtered });
+    return NextResponse.json({ items: rows });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Erro ao listar interações.' },
@@ -65,7 +87,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     // 1. Participant submits a Word, Question, or Song Vote
     if (action === 'submit') {
       const type = body.type || 'wordcloud';
-      const content = (body.content || '').trim().slice(0, 200);
+      const rawContent = typeof body.content === 'string' ? body.content.trim() : '';
+      const content = type === 'wordcloud' ? rawContent.replace(/\s+/gu, ' ') : rawContent.slice(0, 200);
       const senderName = (body.senderName || 'Convidado Anónimo').trim().slice(0, 50);
       const tableNumber = (body.tableNumber || '').trim().slice(0, 10);
 
@@ -73,23 +96,40 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         return NextResponse.json({ error: 'Conteúdo obrigatório.' }, { status: 400 });
       }
 
-      // If wordcloud, check if this word already exists in approved words -> increment votes/frequency!
+      if (type === 'wordcloud' && content.length > WORD_CLOUD_MAX_LENGTH) {
+        return NextResponse.json({ error: `Usa até ${WORD_CLOUD_MAX_LENGTH} caracteres.` }, { status: 400 });
+      }
+
       if (type === 'wordcloud') {
-        const cleanWord = content.toLowerCase();
-        const [existing] = await db
-          .select()
-          .from(liveInteractions)
-          .where(and(eq(liveInteractions.eventId, event.id), eq(liveInteractions.type, 'wordcloud'), sql`lower(${liveInteractions.content}) = ${cleanWord}`))
-          .limit(1);
+        const saved = db.transaction((tx: ReturnType<typeof getDb>) => {
+          const existing = tx.update(liveInteractions)
+            .set({ votes: sql`max(1, coalesce(${liveInteractions.votes}, 1)) + 1` })
+            .where(eq(liveInteractions.id, tx
+              .select({ id: liveInteractions.id })
+              .from(liveInteractions)
+              .where(and(
+                eq(liveInteractions.eventId, event.id),
+                eq(liveInteractions.type, 'wordcloud'),
+                ne(liveInteractions.status, 'rejeitado'),
+                sql`lower(${liveInteractions.content}) = lower(${content})`,
+              )).orderBy(desc(liveInteractions.id)).limit(1)))
+            .returning({ id: liveInteractions.id, status: liveInteractions.status }).get();
 
-        if (existing) {
-          await db
-            .update(liveInteractions)
-            .set({ votes: (existing.votes || 1) + 1 })
-            .where(eq(liveInteractions.id, existing.id));
+          const entry = existing ?? tx.insert(liveInteractions).values({
+            eventId: event.id,
+            type,
+            senderName,
+            tableNumber: tableNumber || null,
+            content,
+            votes: 1,
+            status: 'pendente',
+            createdAt: now,
+          }).returning({ id: liveInteractions.id, status: liveInteractions.status }).get();
+          refreshScreen(tx, event.id, now);
+          return entry;
+        });
 
-          return NextResponse.json({ ok: true, id: existing.id, updated: true });
-        }
+        return NextResponse.json({ ok: true, ...saved });
       }
 
       const [newInteraction] = await db
@@ -101,12 +141,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           tableNumber: tableNumber || null,
           content,
           votes: 1,
-          status: 'aprovado', // Auto-approve clean words or questions
+          status: 'aprovado',
           createdAt: now,
         })
         .returning();
 
-      return NextResponse.json({ ok: true, interaction: newInteraction });
+      return NextResponse.json({ ok: true, status: newInteraction.status, interaction: newInteraction });
     }
 
     // 2. Upvote an interaction (e.g. Q&A or Poll option)
@@ -117,7 +157,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         .where(and(eq(liveInteractions.id, body.id), eq(liveInteractions.eventId, event.id)))
         .limit(1);
 
-      if (!item) {
+      if (!item || item.type === 'wordcloud') {
         return NextResponse.json({ error: 'Item não encontrado.' }, { status: 404 });
       }
 
@@ -132,31 +172,24 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
     // 3. Moderator / Operator moderation
     if (action === 'moderate' && body.id) {
-      const isOwnerOrAdmin = await isEventAdmin(slug, 'games:host');
-      const authContext = await getEventMembershipContext(slug);
-
-      if (!isOwnerOrAdmin && (!authContext || !hasPermission(authContext.role, authContext.permissions, 'messages:moderate'))) {
+      const interactionId = body.id;
+      if (!(await canModerate(slug))) {
         return NextResponse.json({ error: 'Permissão insuficiente para moderar.' }, { status: 403 });
       }
 
-      const targetStatus = body.status || 'aprovado';
-      await db
-        .update(liveInteractions)
-        .set({
-          status: targetStatus,
-          displayedAt: targetStatus === 'exibido' ? now : null,
-        })
-        .where(and(eq(liveInteractions.id, body.id), eq(liveInteractions.eventId, event.id)));
-
-      // Bump screen version so TV updates
-      const [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, event.id)).limit(1);
-      await db
-        .update(screenSettings)
-        .set({
-          version: (settings?.version || 1) + 1,
-          updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, event.id));
+      const targetStatus = body.status ?? 'aprovado';
+      if (!['pendente', 'aprovado', 'rejeitado', 'exibido'].includes(targetStatus)) {
+        return NextResponse.json({ error: 'Estado inválido.' }, { status: 400 });
+      }
+      const updated = db.transaction((tx: ReturnType<typeof getDb>) => {
+        const result = tx.update(liveInteractions)
+          .set({ status: targetStatus, displayedAt: targetStatus === 'exibido' ? now : null })
+          .where(and(eq(liveInteractions.id, interactionId), eq(liveInteractions.eventId, event.id)))
+          .run();
+        if (result.changes) refreshScreen(tx, event.id, now);
+        return result.changes;
+      });
+      if (!updated) return NextResponse.json({ error: 'Item não encontrado.' }, { status: 404 });
 
       return NextResponse.json({ ok: true, status: targetStatus });
     }
