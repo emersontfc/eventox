@@ -409,10 +409,11 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     };
   }, [slug, projectorToken, renderedFrame]);
 
-  // Generate high-resolution QR Code for Participant Join
+  const quizPin = screenData?.activeGameSession?.pin;
   useEffect(() => {
-    if (typeof window !== 'undefined' && slug) {
-      const targetUrl = `${window.location.origin}/${slug}/join`;
+    let current = true;
+    if (slug && quizPin) {
+      const targetUrl = `${window.location.origin}/${encodeURIComponent(slug)}/join?pin=${encodeURIComponent(quizPin)}`;
       QRCode.toDataURL(targetUrl, {
         width: 600,
         margin: 2,
@@ -420,9 +421,12 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           dark: '#050508',
           light: '#ffffff',
         },
-      }).then(setQrJoinDataUrl).catch(() => {});
+      }).then(url => { if (current) setQrJoinDataUrl(url); }).catch(() => {});
+    } else {
+      setQrJoinDataUrl('');
     }
-  }, [slug]);
+    return () => { current = false; };
+  }, [slug, quizPin]);
 
   // Live countdown calculation for event date
   useEffect(() => {
@@ -741,24 +745,26 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                       QUIZ LIVE INTERATIVO
                     </span>
                     <h2 className="text-4xl sm:text-6xl font-black text-white tracking-tight">
-                      Entra com o teu telemóvel!
+                      {quizPin ? 'Entra com o teu telemóvel!' : 'O quiz começa em breve'}
                     </h2>
-                    <p className="text-base sm:text-xl text-neutral-300">
-                      Acede a <strong className="text-amber-400 underline">{slug}/join</strong> ou lê o QR Code ao lado.
-                    </p>
-                    <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 inline-block">
-                      <span className="text-xs text-amber-300 uppercase tracking-wider block font-semibold">PIN DA SALA</span>
-                      <strong className="text-4xl sm:text-6xl font-mono font-black text-white tracking-widest">
-                        {activeGameSession?.pin || '849 201'}
-                      </strong>
-                    </div>
+                    {quizPin && (
+                      <>
+                        <p className="text-base sm:text-xl text-neutral-300">
+                          Acede a <strong className="text-amber-400 underline">{slug}/join</strong> ou lê o QR Code ao lado.
+                        </p>
+                        <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 inline-block">
+                          <span className="text-xs text-amber-300 uppercase tracking-wider block font-semibold">PIN DA SALA</span>
+                          <strong className="text-4xl sm:text-6xl font-mono font-black text-white tracking-widest">{quizPin}</strong>
+                        </div>
+                      </>
+                    )}
                     <div className="text-xs text-neutral-400 flex items-center gap-2">
                       <Users size={16} className="text-emerald-400" />
                       <span>{activeGameSession?.participantCount || 0} convidados na sala</span>
                     </div>
                   </div>
 
-                  {qrJoinDataUrl && (
+                  {quizPin && qrJoinDataUrl && (
                     <div className="p-4 rounded-3xl bg-white shadow-2xl flex flex-col items-center">
                       <img src={qrJoinDataUrl} alt="QR Code" className="w-48 h-48 sm:w-60 sm:h-60" />
                       <span className="text-[11px] font-bold text-slate-900 mt-2 uppercase tracking-wider">

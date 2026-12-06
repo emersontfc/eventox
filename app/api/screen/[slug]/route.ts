@@ -258,8 +258,8 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
           questionStartedAt: session.questionStartedAt,
           participantCount: participants.length,
           currentQuestion: currentQuestionSanitized,
-          topPlayers: participants.slice(0, 5),
-          tableRankings: sortedTables.slice(0, 5),
+          topPlayers: session.status === 'question_active' ? [] : participants.slice(0, 5),
+          tableRankings: session.status === 'question_active' ? [] : sortedTables.slice(0, 5),
         };
       }
     }

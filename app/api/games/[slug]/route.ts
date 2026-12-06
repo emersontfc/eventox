@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db';
 import {
-  events, screenSettings, liveGames, gameQuestions,
+  screenSettings, liveGames, gameQuestions,
   gameSessions, gameParticipants, gameAnswers
 } from '@/db/schema';
-import { eq, and, desc, asc } from 'drizzle-orm';
-import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
+import { eq, and, desc, asc, sql } from 'drizzle-orm';
+import { getEventMembershipContext, logAuditAction } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
@@ -14,16 +14,23 @@ function generatePin(): string {
   return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
+async function quizAccess(slug: string) {
+  const access = await getEventMembershipContext(slug);
+  if (!access) return null;
+  return ['games:manage', 'games:host', 'screen:control'].some(permission =>
+    hasPermission(access.role, access.permissions, permission)) ? access : null;
+}
+
+const conflict = (error: string) => NextResponse.json({ error }, { status: 409 });
+
 // GET: List live games and session status for this event
 export async function GET(request: Request, context: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await context.params;
+    const access = await quizAccess(slug);
+    if (!access) return NextResponse.json({ error: 'Acesso reservado ao operador do evento.' }, { status: 403 });
     const db = getDb();
-    const [event] = await db.select().from(events).where(eq(events.slug, slug.toLowerCase().trim())).limit(1);
-
-    if (!event) {
-      return NextResponse.json({ error: 'Evento não encontrado.' }, { status: 404 });
-    }
+    const event = access.event;
 
     const games = await db
       .select()
@@ -94,29 +101,12 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
 export async function POST(request: Request, context: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await context.params;
-    const isOwnerOrAdmin = await isEventAdmin(slug, 'games:manage');
-    const authContext = await getEventMembershipContext(slug);
-
-    const isAuthorized =
-      isOwnerOrAdmin ||
-      (authContext &&
-        (hasPermission(authContext.role, authContext.permissions, 'games:manage') ||
-          hasPermission(authContext.role, authContext.permissions, 'games:host') ||
-          hasPermission(authContext.role, authContext.permissions, 'screen:control') ||
-          hasPermission(authContext.role, authContext.permissions, 'screen:*')));
-
-    if (!isAuthorized) {
-      return NextResponse.json({ error: 'Acesso reservado ao operador do evento.' }, { status: 403 });
-    }
+    const access = await quizAccess(slug);
+    if (!access) return NextResponse.json({ error: 'Acesso reservado ao operador do evento.' }, { status: 403 });
 
     const db = getDb();
-    const [eventRow] = await db.select().from(events).where(eq(events.slug, slug.toLowerCase().trim())).limit(1);
-    if (!eventRow) {
-      return NextResponse.json({ error: 'Evento não encontrado.' }, { status: 404 });
-    }
-
-    const eventId = authContext?.event?.id || eventRow.id;
-    const userId = authContext?.user?.id || eventRow.ownerId || 1;
+    const eventId = access.event.id;
+    const userId = access.user.id;
     const now = new Date().toISOString();
 
     const body = await request.json() as {
@@ -141,256 +131,138 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
     const action = body.action || '';
 
-    // 1. Create a new Live Game
     if (action === 'create-game') {
-      const title = (body.title || 'Super Quiz da Celebração').trim();
-      const [newGame] = await db
-        .insert(liveGames)
-        .values({
-          eventId,
-          title,
-          description: body.description || 'Competição interativa ao vivo para todos os convidados.',
-          gameType: body.gameType || 'quiz',
-          settings: JSON.stringify({ timePerQuestion: 20 }),
-          status: 'ativo',
-          createdAt: now,
-        })
-        .returning();
+      const title = String(body.title || 'Quiz da celebração').trim().slice(0, 120);
+      if (!title) return NextResponse.json({ error: 'Indica o título do quiz.' }, { status: 400 });
+      const game = db.insert(liveGames).values({
+        eventId, title, description: body.description || '', gameType: body.gameType || 'quiz',
+        settings: JSON.stringify({ timePerQuestion: 20 }), status: 'ativo', createdAt: now,
+      }).returning().get();
+      return NextResponse.json({ ok: true, game });
+    }
 
-      // Seed default questions if creating a starter quiz
-      const defaultQuestions = [
-        {
-          title: 'Em que ano começou esta jornada inesquecível?',
-          options: ['2020', '2021', '2022', '2023'],
-          correctAnswer: '1',
-          timeLimit: 20,
-          explanation: 'O percurso teve início oficial em 2021!',
-        },
-        {
-          title: 'Qual é o prato preferido do anfitrião?',
-          options: ['Bife na Chapa', 'Mocoto Tradicional', 'Camarão Grelhado', 'Massa com Marisco'],
-          correctAnswer: '2',
-          timeLimit: 20,
-          explanation: 'O camarão grelhado é a grande paixão gastronómica!',
-        },
-        {
-          title: 'Qual foi o lema mais repetido durante a formação?',
-          options: ['Desistir nunca', 'Foco, Força e Fé', 'Com rigor e excelência', 'Tudo vale a pena'],
-          correctAnswer: '1',
-          timeLimit: 20,
-          explanation: 'Foco, Força e Fé guiou cada conquista!',
-        },
-      ];
+    const game = body.gameId
+      ? db.select().from(liveGames).where(and(eq(liveGames.id, body.gameId), eq(liveGames.eventId, eventId),
+          eq(liveGames.status, 'ativo'))).get()
+      : null;
+    const settings = db.select().from(screenSettings).where(eq(screenSettings.eventId, eventId)).get();
+    const isActiveGame = Boolean(settings?.activeGameSessionId && settings.activeGameId === game?.id);
 
-      for (let i = 0; i < defaultQuestions.length; i++) {
-        const q = defaultQuestions[i];
-        await db.insert(gameQuestions).values({
-          gameId: newGame.id,
-          orderIndex: i + 1,
-          questionType: 'multiple_choice',
-          title: q.title,
-          options: JSON.stringify(q.options),
-          correctAnswer: q.correctAnswer,
-          timeLimit: q.timeLimit,
-          points: 1000,
-          explanation: q.explanation,
-          createdAt: now,
-        });
+    if (action === 'add-question' || action === 'update-question') {
+      if (!game || !body.questionData) return NextResponse.json({ error: 'Quiz não encontrado.' }, { status: 404 });
+      if (isActiveGame) return conflict('Encerra a sala antes de editar as perguntas deste quiz.');
+      const q = body.questionData;
+      const title = String(q.title ?? '').trim();
+      const options = Array.isArray(q.options) ? q.options.map(option => String(option ?? '').trim()) : [];
+      const correct = String(q.correctAnswer ?? '');
+      const timeLimit = q.timeLimit ?? 20;
+      const points = q.points ?? 1000;
+      if (!title || title.length > 160 || options.length < 2 || options.length > 4 ||
+          options.some(option => !option || option.length > 100) ||
+          new Set(options.map(option => option.toLocaleLowerCase('pt'))).size !== options.length ||
+          !/^[0-3]$/.test(correct) || Number(correct) >= options.length ||
+          !Number.isInteger(timeLimit) || timeLimit < 5 || timeLimit > 120 ||
+          !Number.isInteger(points) || points < 100 || points > 5000) {
+        return NextResponse.json({ error: 'Verifica a pergunta, as opções, a resposta certa, a duração e os pontos.' }, { status: 400 });
       }
 
-      return NextResponse.json({ ok: true, game: newGame });
+      const values = { title, options: JSON.stringify(options), correctAnswer: correct, timeLimit, points,
+        explanation: String(q.explanation ?? '').trim().slice(0, 250) };
+      if (action === 'update-question') {
+        if (!q.id) return NextResponse.json({ error: 'Pergunta não encontrada.' }, { status: 404 });
+        const question = db.update(gameQuestions).set(values)
+          .where(and(eq(gameQuestions.id, q.id), eq(gameQuestions.gameId, game.id))).returning().get();
+        if (!question) return NextResponse.json({ error: 'Pergunta não encontrada.' }, { status: 404 });
+        return NextResponse.json({ ok: true, question });
+      }
+      const order = db.select({ value: sql<number>`coalesce(max(${gameQuestions.orderIndex}), 0) + 1` })
+        .from(gameQuestions).where(eq(gameQuestions.gameId, game.id)).get();
+      const question = db.insert(gameQuestions).values({
+        ...values, gameId: game.id, orderIndex: order.value, questionType: q.questionType || 'multiple_choice', createdAt: now,
+      }).returning().get();
+      return NextResponse.json({ ok: true, question });
     }
 
-    // 2. Add Question to Game
-    if (action === 'add-question' && body.gameId && body.questionData) {
-      const q = body.questionData;
-      const [inserted] = await db
-        .insert(gameQuestions)
-        .values({
-          gameId: body.gameId,
-          orderIndex: 99,
-          questionType: q.questionType || 'multiple_choice',
-          title: q.title.trim(),
-          options: JSON.stringify(q.options || []),
-          correctAnswer: String(q.correctAnswer || '0'),
-          timeLimit: q.timeLimit || 20,
-          points: q.points || 1000,
-          explanation: q.explanation || '',
-          createdAt: now,
-        })
-        .returning();
+    const screenVersion = sql`coalesce(${screenSettings.version}, 0) + 1`;
+    const quizScene = { activeSceneId: 'quiz', isPaused: true, holdScene: false, updatedAt: now };
+    if (action === 'start-session') {
+      if (!game) return NextResponse.json({ error: 'Quiz não encontrado.' }, { status: 404 });
+      if (settings?.activeGameSessionId) return conflict('Já existe uma sala aberta. Encerra-a antes de iniciar outra.');
+      const firstQuestion = db.select({ id: gameQuestions.id }).from(gameQuestions)
+        .where(eq(gameQuestions.gameId, game.id)).get();
+      if (!firstQuestion) return conflict('Adiciona pelo menos uma pergunta antes de abrir a sala.');
 
-      return NextResponse.json({ ok: true, question: inserted });
-    }
-
-    // 3. Start Live Room / Session (Kahoot Style)
-    if (action === 'start-session' && body.gameId) {
-      const pin = generatePin();
-      const [session] = await db
-        .insert(gameSessions)
-        .values({
-          gameId: body.gameId,
-          eventId,
-          pin,
-          status: 'lobby',
-          currentQuestionIndex: 0,
-          version: 1,
-          createdAt: now,
-        })
-        .returning();
-
-      // Put TV in Quiz mode and link active game session
-      const [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, eventId)).limit(1);
-      const nextVersion = (settings?.version || 1) + 1;
-
-      await db
-        .update(screenSettings)
-        .set({
-          activeSceneId: 'quiz',
-          activeGameId: body.gameId,
-          activeGameSessionId: session.id,
-          sceneStartedAt: now,
-          isPaused: true, // Freeze on quiz scene
-          version: nextVersion,
-          updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, eventId));
+      const session = db.transaction(() => {
+        const pin = generatePin();
+        const opened = db.insert(gameSessions).values({
+          gameId: game.id, eventId, pin, status: 'lobby', currentQuestionIndex: 0, version: 1, createdAt: now,
+        }).returning().get();
+        const screen = { ...quizScene, activeGameId: game.id, activeGameSessionId: opened.id, sceneStartedAt: now };
+        db.insert(screenSettings).values({ eventId, ...screen }).onConflictDoUpdate({
+          target: screenSettings.eventId, set: { ...screen, version: screenVersion },
+        }).run();
+        return opened;
+      }, { behavior: 'immediate' });
 
       await logAuditAction({
-        eventId,
-        userId,
-        userName: authContext?.user?.name || 'Operador AV',
-        action: 'games:start_session',
-        entity: 'game_sessions',
-        details: { sessionId: session.id, pin },
+        eventId, userId, userName: access.user.name, action: 'games:start_session',
+        entity: 'game_sessions', details: { sessionId: session.id },
       });
-
       return NextResponse.json({ ok: true, session });
     }
 
-    // 4. Launch Question to TV and mobile devices
-    if (action === 'start-question' && body.sessionId) {
-      const targetQuestionIndex = body.questionIndex !== undefined ? body.questionIndex : 0;
-
-      const [session] = await db
-        .select()
-        .from(gameSessions)
-        .where(eq(gameSessions.id, body.sessionId))
-        .limit(1);
-
-      if (!session) return NextResponse.json({ error: 'Sessão não encontrada.' }, { status: 404 });
-
-      const nextSessionVer = (session.version || 1) + 1;
-      await db
-        .update(gameSessions)
-        .set({
-          status: 'question_active',
-          currentQuestionIndex: targetQuestionIndex,
-          questionStartedAt: now,
-          version: nextSessionVer,
-        })
-        .where(eq(gameSessions.id, body.sessionId));
-
-      // Bump screen settings version to trigger SSE
-      const [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, eventId)).limit(1);
-      await db
-        .update(screenSettings)
-        .set({
-          activeSceneId: 'quiz',
-          version: (settings?.version || 1) + 1,
-          updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, eventId));
-
-      return NextResponse.json({ ok: true, status: 'question_active', questionIndex: targetQuestionIndex });
+    const session = body.sessionId && settings?.activeGameSessionId === body.sessionId
+      ? db.select().from(gameSessions).where(and(eq(gameSessions.id, body.sessionId), eq(gameSessions.eventId, eventId))).get()
+      : null;
+    if (!session || session.status === 'concluded') {
+      return NextResponse.json({ error: 'Esta sala já não está ativa.' }, { status: 404 });
     }
 
-    // 5. Reveal Answer & Show Results Bar Chart
-    if (action === 'reveal-answer' && body.sessionId) {
-      const [session] = await db
-        .select()
-        .from(gameSessions)
-        .where(eq(gameSessions.id, body.sessionId))
-        .limit(1);
-
-      if (!session) return NextResponse.json({ error: 'Sessão não encontrada.' }, { status: 404 });
-
-      const nextSessionVer = (session.version || 1) + 1;
-      await db
-        .update(gameSessions)
-        .set({
-          status: 'question_ended',
-          version: nextSessionVer,
-        })
-        .where(eq(gameSessions.id, body.sessionId));
-
-      const [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, eventId)).limit(1);
-      await db
-        .update(screenSettings)
-        .set({
-          version: (settings?.version || 1) + 1,
-          updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, eventId));
-
-      return NextResponse.json({ ok: true, status: 'question_ended' });
+    if (action === 'start-question') {
+      const index = body.questionIndex ?? 0;
+      if (!Number.isSafeInteger(index) || index < 0) return NextResponse.json({ error: 'Pergunta inválida.' }, { status: 400 });
+      if (session.status !== 'lobby' && session.status !== 'question_ended') {
+        return conflict('Revela a resposta atual antes de lançar outra pergunta.');
+      }
+      const question = db.select({ id: gameQuestions.id }).from(gameQuestions).where(eq(gameQuestions.gameId, session.gameId))
+        .orderBy(asc(gameQuestions.orderIndex), asc(gameQuestions.id)).limit(1).offset(index).get();
+      if (!question) return NextResponse.json({ error: 'Pergunta não encontrada.' }, { status: 404 });
+      const answered = db.select({ id: gameAnswers.id }).from(gameAnswers)
+        .where(and(eq(gameAnswers.sessionId, session.id), eq(gameAnswers.questionId, question.id))).get();
+      if (answered || (session.status === 'question_ended' && session.currentQuestionIndex === index)) {
+        return conflict('Esta pergunta já foi lançada nesta partida.');
+      }
+      db.transaction(() => {
+        db.update(gameSessions).set({ status: 'question_active', currentQuestionIndex: index,
+          questionStartedAt: now, version: sql`${gameSessions.version} + 1` })
+          .where(eq(gameSessions.id, session.id)).run();
+        db.update(screenSettings).set({ ...quizScene, version: screenVersion }).where(eq(screenSettings.eventId, eventId)).run();
+      }, { behavior: 'immediate' });
+      return NextResponse.json({ ok: true, status: 'question_active', questionIndex: index });
     }
 
-    // 6. Show Podium / Final Leaderboard
-    if (action === 'show-podium' && body.sessionId) {
-      const [session] = await db
-        .select()
-        .from(gameSessions)
-        .where(eq(gameSessions.id, body.sessionId))
-        .limit(1);
-
-      if (!session) return NextResponse.json({ error: 'Sessão não encontrada.' }, { status: 404 });
-
-      const nextSessionVer = (session.version || 1) + 1;
-      await db
-        .update(gameSessions)
-        .set({
-          status: 'podium',
-          version: nextSessionVer,
-        })
-        .where(eq(gameSessions.id, body.sessionId));
-
-      const [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, eventId)).limit(1);
-      await db
-        .update(screenSettings)
-        .set({
-          version: (settings?.version || 1) + 1,
-          updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, eventId));
-
-      return NextResponse.json({ ok: true, status: 'podium' });
-    }
-
-    // 7. End Game and return TV to normal rotation
-    if (action === 'end-session' && body.sessionId) {
-      await db
-        .update(gameSessions)
-        .set({ status: 'concluded' })
-        .where(eq(gameSessions.id, body.sessionId));
-
-      const [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, eventId)).limit(1);
-      await db
-        .update(screenSettings)
-        .set({
-          activeSceneId: 'welcome',
-          activeGameSessionId: null,
-          isPaused: false,
-          version: (settings?.version || 1) + 1,
-          updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, eventId));
-
-      return NextResponse.json({ ok: true, status: 'concluded' });
+    if (action === 'reveal-answer' || action === 'show-podium' || action === 'end-session') {
+      if (action === 'reveal-answer' && session.status !== 'question_active') return conflict('Ainda não há uma pergunta em curso.');
+      if (action === 'show-podium' && session.status === 'question_active') return conflict('Revela a resposta atual antes de mostrar o pódio.');
+      const status = action === 'end-session' ? 'concluded' : action === 'show-podium' ? 'podium' : 'question_ended';
+      const screen = status === 'concluded'
+        ? { activeSceneId: 'welcome', activeGameId: null, activeGameSessionId: null, isPaused: false,
+            holdScene: false, sceneStartedAt: now, updatedAt: now }
+        : quizScene;
+      db.transaction(() => {
+        db.update(gameSessions).set({ status, version: sql`${gameSessions.version} + 1` })
+          .where(eq(gameSessions.id, session.id)).run();
+        db.update(screenSettings).set({ ...screen, version: screenVersion }).where(eq(screenSettings.eventId, eventId)).run();
+      }, { behavior: 'immediate' });
+      return NextResponse.json({ ok: true, status });
     }
 
     // 8. Rehearsal Mode: Simulate 10 participants with scores
-    if (action === 'simulate-players' && body.sessionId) {
+    if (action === 'simulate-players') {
+      if (session.status !== 'lobby' || db.select({ id: gameParticipants.id }).from(gameParticipants)
+        .where(eq(gameParticipants.sessionId, session.id)).get()) {
+        return conflict('A simulação está disponível numa sala de ensaio sem participantes.');
+      }
       const simulatedNames = [
         { name: 'Dr. João Machel', table: '1', avatar: '👨‍⚕️', score: 2850 },
         { name: 'Dra. Maria Lurdes', table: '2', avatar: '👩‍⚕️', score: 2600 },
@@ -406,7 +278,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
       for (const p of simulatedNames) {
         await db.insert(gameParticipants).values({
-          sessionId: body.sessionId,
+          sessionId: session.id,
           nickname: p.name,
           tableNumber: p.table,
           avatar: p.avatar,
@@ -418,18 +290,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         });
       }
 
-      // Bump session version
-      const [session] = await db.select().from(gameSessions).where(eq(gameSessions.id, body.sessionId)).limit(1);
-      await db
-        .update(gameSessions)
-        .set({ version: (session?.version || 1) + 1 })
-        .where(eq(gameSessions.id, body.sessionId));
-
-      const [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, eventId)).limit(1);
-      await db
-        .update(screenSettings)
-        .set({ version: (settings?.version || 1) + 1, updatedAt: now })
-        .where(eq(screenSettings.eventId, eventId));
+      db.update(gameSessions).set({ version: sql`${gameSessions.version} + 1` })
+        .where(eq(gameSessions.id, session.id)).run();
 
       return NextResponse.json({ ok: true, simulatedCount: simulatedNames.length });
     }

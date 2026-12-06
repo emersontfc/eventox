@@ -230,13 +230,16 @@ export default function InvitationView({ token, initial }: { token: string; init
         </section>
 
         {!dayOpen ? (
-          <section className="invitation-locked">
-            <Clock3 size={21} aria-hidden="true" />
-            <div>
-              <h2>No dia do evento</h2>
-              <p>Programa, cardápio e participação disponíveis no dia do evento{opensAt ? `, a partir das 00:00 (hora local)` : ''}.</p>
-            </div>
-          </section>
+          <>
+            {data.eventSlug && <section className="invitation-day"><PollGuestPanel slug={data.eventSlug} token={token} /></section>}
+            <section className="invitation-locked">
+              <Clock3 size={21} aria-hidden="true" />
+              <div>
+                <h2>No dia do evento</h2>
+                <p>Programa e cardápio disponíveis no dia do evento{opensAt ? `, a partir das 00:00 (hora local)` : ''}.</p>
+              </div>
+            </section>
+          </>
         ) : (
           <section className="invitation-day">
             <div className="invitation-day-tabs" role="group" aria-label="No dia do evento">

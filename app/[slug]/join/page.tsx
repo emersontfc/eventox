@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import PollGuestPanel from '@/components/PollGuestPanel';
 import {
   Trophy, Sparkles, Users, Send, CheckCircle2, XCircle,
@@ -17,11 +17,25 @@ interface Participant {
   streak: number;
 }
 
+type AnswerFeedback = { answer: string; isCorrect?: boolean; pointsEarned?: number };
+type QuizState = {
+  session?: {
+    status: 'lobby' | 'question_active' | 'question_ended' | 'podium' | 'concluded';
+    pin: string;
+    questionStartedAt: string | null;
+  };
+  participant: Participant | null;
+  currentQuestion: { id: number; title: string; options: string[]; orderIndex: number; totalQuestions: number; timeLimit: number } | null;
+  hasAnsweredCurrent: boolean;
+  lastAnswerResult: AnswerFeedback | null;
+  timestamp: number;
+};
+
 export default function ParticipantJoinPage({ params }: { params: Promise<{ slug: string }> }) {
   const [slug, setSlug] = useState<string>('');
   const [joined, setJoined] = useState(false);
   const [participant, setParticipant] = useState<Participant | null>(null);
-  const [sessionId, setSessionId] = useState<number | null>(null);
+  const [playerToken, setPlayerToken] = useState('');
 
   // Form input
   const [pin, setPin] = useState('');
@@ -32,12 +46,14 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
   const [error, setError] = useState<string | null>(null);
 
   // Live game state
-  const [gameState, setGameState] = useState<any>(null);
+  const [gameState, setGameState] = useState<QuizState | null>(null);
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
+  const [answerPending, setAnswerPending] = useState(false);
   const [answerSubmitted, setAnswerSubmitted] = useState(false);
-  const [answerFeedback, setAnswerFeedback] = useState<any>(null);
+  const [answerFeedback, setAnswerFeedback] = useState<AnswerFeedback | null>(null);
   const [questionSecondsLeft, setQuestionSecondsLeft] = useState<number | null>(null);
   const lastQuestionIdRef = useRef<number | null>(null);
+  const serverOffset = useRef(0);
 
   // Other tabs
   const [activeTab, setActiveTab] = useState<'quiz' | 'poll' | 'wordcloud' | 'qa'>('quiz');
@@ -45,7 +61,6 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
   const [wordSubmitted, setWordSubmitted] = useState(false);
   const [qaInput, setQaInput] = useState('');
   const [qaSubmitted, setQaSubmitted] = useState(false);
-  const participantId = participant?.id;
 
   const avatars = ['🎉', '🥂', '🎓', '👑', '✨', '🚀', '🌟', '🩺', '❤️', '🔥'];
 
@@ -65,9 +80,9 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
         if (saved) {
           try {
             const parsed = JSON.parse(saved);
-            if (parsed.participant && parsed.sessionId) {
+            if (parsed.participant && typeof parsed.playerToken === 'string') {
               setParticipant(parsed.participant);
-              setSessionId(parsed.sessionId);
+              setPlayerToken(parsed.playerToken);
               setJoined(true);
             }
           } catch {}
@@ -76,50 +91,66 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
     });
   }, [params]);
 
-  // Poll for question updates when in game
-  const fetchGameState = useCallback(async () => {
-    if (!slug || !joined || !participantId) return;
-    try {
-      const url = `/api/games/${slug}/join?participantId=${participantId}${sessionId ? `&sessionId=${sessionId}` : ''}`;
-      const res = await fetch(url, { cache: 'no-store' });
-      if (res.ok) {
-        const data = (await res.json()) as any;
-        setGameState(data);
-
-        // Update score and streak if changed
-        if (data.participant) {
-          setParticipant(data.participant);
+  useEffect(() => {
+    if (!slug || !joined || !playerToken) return;
+    const controller = new AbortController();
+    let pending = false;
+    async function refresh() {
+      if (pending || controller.signal.aborted) return;
+      pending = true;
+      try {
+        const res = await fetch(`/api/games/${encodeURIComponent(slug)}/join`, {
+          cache: 'no-store', signal: controller.signal,
+          headers: { Authorization: `Bearer ${playerToken}` },
+        });
+        if (res.status === 401 || res.status === 404) {
+          localStorage.removeItem(`eventox_player_${slug}`);
+          setJoined(false);
+          setParticipant(null);
+          setPlayerToken('');
+          setError('A sessão anterior terminou. Entra com o PIN da sala atual.');
+          return;
         }
-
-        // Detect question transition and reset previous answer state immediately
-        const incomingQId: number | null = data.currentQuestion?.id ?? null;
-        if (incomingQId !== lastQuestionIdRef.current) {
-          lastQuestionIdRef.current = incomingQId;
+        if (!res.ok) return;
+        const data = await res.json() as QuizState;
+        if (controller.signal.aborted) return;
+        if (!data.session) {
+          localStorage.removeItem(`eventox_player_${slug}`);
+          setJoined(false);
+          setParticipant(null);
+          setPlayerToken('');
+          return;
+        }
+        serverOffset.current = data.timestamp - Date.now();
+        setGameState(data);
+        if (data.participant) setParticipant(data.participant);
+        const incomingQuestionId = data.currentQuestion?.id ?? null;
+        if (incomingQuestionId !== lastQuestionIdRef.current) {
+          lastQuestionIdRef.current = incomingQuestionId;
           setSelectedAnswer(null);
           setError(null);
           setAnswerSubmitted(Boolean(data.hasAnsweredCurrent));
-          setAnswerFeedback(data.hasAnsweredCurrent ? data.lastAnswerResult : null);
+          setAnswerFeedback(data.lastAnswerResult);
         } else if (data.hasAnsweredCurrent) {
           setAnswerSubmitted(true);
           setAnswerFeedback(data.lastAnswerResult);
-        } else if (data.session?.status === 'question_active' && selectedAnswer === null) {
-          setAnswerSubmitted(false);
-          setAnswerFeedback(null);
-        } else if (data.session?.status === 'lobby' || data.session?.status === 'podium') {
-          setSelectedAnswer(null);
-          setAnswerSubmitted(false);
-          setAnswerFeedback(null);
         }
+      } catch {
+        // The next refresh will try again after a connection failure.
+      } finally {
+        pending = false;
       }
-    } catch {}
-  }, [slug, joined, participantId, sessionId, selectedAnswer]);
+    }
 
-  useEffect(() => {
-    if (!joined) return;
-    fetchGameState();
-    const interval = setInterval(fetchGameState, 1500);
-    return () => clearInterval(interval);
-  }, [joined, fetchGameState]);
+    void refresh();
+    const timer = window.setInterval(refresh, 1500);
+    window.addEventListener('online', refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('online', refresh);
+    };
+  }, [slug, joined, playerToken]);
 
   // Synchronized countdown timer for active question
   useEffect(() => {
@@ -133,7 +164,7 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
       : Date.now();
 
     const tick = () => {
-      const elapsed = Math.floor((Date.now() - startedMs) / 1000);
+      const elapsed = Math.floor((Date.now() + serverOffset.current - startedMs) / 1000);
       setQuestionSecondsLeft(Math.max(0, timeLimit - elapsed));
     };
     tick();
@@ -173,13 +204,13 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
       if (!res.ok) throw new Error(data.error || 'Falha ao entrar na sala');
 
       setParticipant(data.participant);
-      setSessionId(data.sessionId);
+      setPlayerToken(data.playerToken);
       setJoined(true);
 
       // Persist in localStorage
       localStorage.setItem(
         `eventox_player_${slug}`,
-        JSON.stringify({ participant: data.participant, sessionId: data.sessionId })
+        JSON.stringify({ participant: data.participant, playerToken: data.playerToken })
       );
     } catch (err: any) {
       setError(err.message);
@@ -188,40 +219,31 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
     }
   };
 
-  // Submit Answer with Haptic Feedback
-  const handleSelectAnswer = async (indexStr: string) => {
-    if (answerSubmitted || !participant || !gameState?.currentQuestion) return;
-
-    // Trigger phone vibration if supported
-    if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-      try { navigator.vibrate(50); } catch {}
-    }
-
-    setSelectedAnswer(indexStr);
-    setAnswerSubmitted(true);
-
+  const handleSelectAnswer = async (choice: string) => {
+    const questionId = gameState?.currentQuestion?.id;
+    if (answerPending || answerSubmitted || !playerToken || !questionId || questionSecondsLeft === 0) return;
+    setAnswerPending(true);
+    setError(null);
     try {
-      const res = await fetch(`/api/games/${slug}/join`, {
+      const res = await fetch(`/api/games/${encodeURIComponent(slug)}/join`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'submit-answer',
-          sessionId,
-          participantId: participant.id,
-          questionId: gameState.currentQuestion.id,
-          answer: indexStr,
-        }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${playerToken}` },
+        body: JSON.stringify({ action: 'submit-answer', questionId, answer: choice }),
       });
-
-      const data = (await res.json()) as any;
-      if (!res.ok) throw new Error(data.error || 'Erro ao submeter resposta');
-
-      setAnswerFeedback(data);
-      if (data.totalScore !== undefined) {
-        setParticipant((prev) => (prev ? { ...prev, score: data.totalScore, streak: data.streak } : prev));
+      const data = await res.json() as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Não foi possível registar a resposta.');
+      if (lastQuestionIdRef.current !== questionId) return;
+      setSelectedAnswer(choice);
+      setAnswerSubmitted(true);
+      if ('vibrate' in navigator) {
+        try { navigator.vibrate(40); } catch {}
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch (failure) {
+      if (lastQuestionIdRef.current === questionId) {
+        setError(failure instanceof Error ? failure.message : 'Não foi possível registar a resposta.');
+      }
+    } finally {
+      setAnswerPending(false);
     }
   };
 
@@ -274,7 +296,14 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
     localStorage.removeItem(`eventox_player_${slug}`);
     setJoined(false);
     setParticipant(null);
-    setSessionId(null);
+    setPlayerToken('');
+    setGameState(null);
+    setSelectedAnswer(null);
+    setAnswerSubmitted(false);
+    setAnswerFeedback(null);
+    setActiveTab('quiz');
+    setError(null);
+    lastQuestionIdRef.current = null;
   };
 
   if (!joined && activeTab === 'poll') {
@@ -410,7 +439,7 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
   const currentQ = gameState?.currentQuestion;
   const isQuestionActive = gameState?.session?.status === 'question_active';
   const isQuestionEnded = gameState?.session?.status === 'question_ended';
-  const isPodium = gameState?.session?.status === 'podium';
+  const isPodium = gameState?.session?.status === 'podium' || gameState?.session?.status === 'concluded';
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-4 font-sans select-none">
@@ -478,6 +507,7 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
       {/* TAB 1: QUIZ GAMEPLAY */}
       {activeTab === 'quiz' && (
         <main className="flex-1 flex flex-col justify-center my-auto w-full max-w-md mx-auto py-2">
+          {error && <p role="alert" className="mb-3 rounded-xl bg-rose-950 p-3 text-rose-200">{error}</p>}
           {/* Waiting in Lobby */}
           {(!gameState?.session || gameState.session.status === 'lobby') && (
             <div className="text-center p-8 rounded-3xl bg-slate-900 border border-white/10 shadow-2xl space-y-4 animate-in fade-in">
@@ -525,6 +555,10 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
                 </h3>
               </div>
 
+              {answerPending && <p role="status" className="text-amber-200 text-sm">A enviar a resposta…</p>}
+              {!answerSubmitted && questionSecondsLeft === 0 && (
+                <p role="status" className="text-amber-200 text-sm">Tempo esgotado. Aguarda a revelação.</p>
+              )}
               {answerSubmitted ? (
                 <div className="p-8 rounded-3xl bg-slate-900 border border-emerald-500/40 text-center space-y-3 animate-in zoom-in-95">
                   <CheckCircle2 size={48} className="text-emerald-400 mx-auto animate-pulse" />
@@ -543,21 +577,23 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-3.5">
-                  {[
-                    { label: currentQ.options[0] || 'Opção A', color: 'bg-red-600 active:bg-red-700 text-white', icon: '▲' },
-                    { label: currentQ.options[1] || 'Opção B', color: 'bg-blue-600 active:bg-blue-700 text-white', icon: '◆' },
-                    { label: currentQ.options[2] || 'Opção C', color: 'bg-amber-500 active:bg-amber-600 text-slate-950', icon: '●' },
-                    { label: currentQ.options[3] || 'Opção D', color: 'bg-emerald-600 active:bg-emerald-700 text-white', icon: '■' },
-                  ].map((btn, idx) => (
-                    <button
-                      key={`${currentQ.id}-${idx}`}
-                      onClick={() => handleSelectAnswer(String(idx))}
-                      className={`h-36 rounded-2xl p-4 flex flex-col items-center justify-center font-bold text-lg shadow-xl transition active:scale-95 cursor-pointer ${btn.color}`}
-                    >
-                      <span className="text-3xl mb-1">{btn.icon}</span>
-                      <span className="text-xs font-semibold text-center line-clamp-2">{btn.label}</span>
-                    </button>
-                  ))}
+                  {currentQ.options.map((label: string, index: number) => {
+                    const colors = ['bg-red-600 text-white', 'bg-blue-600 text-white',
+                      'bg-amber-500 text-slate-950', 'bg-emerald-600 text-white'];
+                    const symbols = ['▲', '◆', '●', '■'];
+                    return (
+                      <button
+                        key={index}
+                        type="button"
+                        disabled={answerPending || questionSecondsLeft === 0}
+                        onClick={() => handleSelectAnswer(String(index))}
+                        className={`min-h-28 rounded-2xl p-4 flex flex-col items-center justify-center font-bold shadow-xl transition disabled:opacity-60 ${colors[index % 4]}`}
+                      >
+                        <span className="text-3xl mb-1" aria-hidden="true">{symbols[index % 4]}</span>
+                        <span className="text-sm font-semibold text-center break-words">{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -573,7 +609,7 @@ export default function ParticipantJoinPage({ params }: { params: Promise<{ slug
                   </div>
                   <h3 className="text-2xl font-bold text-emerald-400">Excelente! Resposta Correta!</h3>
                   <p className="text-sm font-mono text-amber-300 font-bold">
-                    +{answerFeedback.pointsEarned || 950} Pontos
+                    +{answerFeedback.pointsEarned ?? 0} Pontos
                   </p>
                 </>
               ) : !answerFeedback ? (

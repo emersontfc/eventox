@@ -122,13 +122,13 @@ export function getGuestPoll(eventId: number, token: unknown): GuestPoll {
 function bumpScreen(db: ReturnType<typeof getDb>, eventId: number, project = false) {
   const now = new Date().toISOString();
   db.insert(screenSettings).values({
-    eventId, updatedAt: now, ...(project ? { activeSceneId: 'poll', sceneStartedAt: now } : {}),
+    eventId, updatedAt: now, ...(project ? { activeSceneId: 'poll', sceneStartedAt: now, isPaused: true } : {}),
   }).onConflictDoUpdate({
     target: screenSettings.eventId,
     set: {
       version: sql`${screenSettings.version} + 1`,
       updatedAt: now,
-      ...(project ? { activeSceneId: 'poll', sceneStartedAt: now, isPaused: false, holdScene: false } : {}),
+      ...(project ? { activeSceneId: 'poll', sceneStartedAt: now, isPaused: true, holdScene: false } : {}),
     },
   }).run();
 }

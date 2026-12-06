@@ -12,6 +12,7 @@ import QRCode from 'qrcode';
 import ProjectionQueue from './ProjectionQueue';
 import LiveProgramControl from './LiveProgramControl';
 import PollOperatorPanel from './PollOperatorPanel';
+import QuizQuestionEditor from './QuizQuestionEditor';
 import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import { projectorFrame, PROJECTOR_TIMEOUT_MS, type ProjectorReport } from '@/lib/projector-status';
 import { galaScenes, getGalaScene } from '@/lib/gala-scenes';
@@ -49,6 +50,7 @@ interface Game {
 
 interface GameSession {
   id: number;
+  gameId: number;
   pin: string;
   status: string;
   currentQuestionIndex: number;
@@ -157,6 +159,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   // Game creation modal / form
   const [newGameTitle, setNewGameTitle] = useState('');
   const [isCreatingGame, setIsCreatingGame] = useState(false);
+  const [quizEditor, setQuizEditor] = useState<{ gameId: number; question?: Question } | null>(null);
 
   // Direct Broadcast
   const [broadcastText, setBroadcastText] = useState('');
@@ -414,24 +417,28 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   };
 
   // 4. Live Quiz Engine Handlers
-  const handleCreateGame = async () => {
+  const handleCreateGame = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isCreatingGame || !newGameTitle.trim()) return;
+    setError(null);
+    setIsCreatingGame(true);
     try {
-      const res = await studioRequest(`/api/games/${slug}`, {
+      await studioRequest(`/api/games/${slug}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'create-game',
-          title: newGameTitle.trim() || 'Super Quiz da Celebração',
+          title: newGameTitle.trim(),
           gameType: 'quiz',
         }),
       });
-      if (!res.ok) throw new Error('Falha ao criar jogo');
-      showToast('🎮 Novo jogo criado com perguntas modelo!');
-      setIsCreatingGame(false);
+      showToast('Quiz criado. Adiciona as tuas perguntas.');
       setNewGameTitle('');
       loadStudioState();
     } catch (e: any) {
       setError(e.message);
+    } finally {
+      setIsCreatingGame(false);
     }
   };
 
@@ -1017,6 +1024,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
+                    disabled={activeSession.status !== 'lobby' || activeSession.participantCount > 0}
                     onClick={() => handleSimulatePlayers(activeSession.id)}
                     className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs text-neutral-200 font-semibold cursor-pointer"
                     title="Simular 10 jogadores virtuais para testar pódio e resposta"
@@ -1024,6 +1032,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                     🧪 Simular 10 Participantes
                   </button>
                   <button
+                    disabled={activeSession.status === 'question_active'}
                     onClick={() => handleShowPodium(activeSession.id)}
                     className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold text-xs uppercase tracking-wide cursor-pointer shadow-lg shadow-amber-500/20"
                   >
@@ -1081,21 +1090,14 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 </p>
               </div>
 
-              {games.length > 0 ? (
-                <button
-                  onClick={() => handleStartSession(games[0].id)}
-                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-sm tracking-wide uppercase transition shadow-xl shadow-amber-500/25 cursor-pointer"
-                >
-                  🚀 Iniciar Sala de Quiz (PIN ao Vivo)
-                </button>
-              ) : (
-                <button
-                  onClick={handleCreateGame}
-                  className="px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs uppercase cursor-pointer"
-                >
-                  + Criar Quiz da Celebração
-                </button>
-              )}
+              <form onSubmit={handleCreateGame} className="flex flex-wrap items-end gap-2">
+                <label className="block text-sm text-white">Nome do quiz
+                  <input className="mt-1 block rounded-lg border border-white/20 bg-slate-950 px-3 py-2"
+                    required maxLength={120} value={newGameTitle}
+                    onChange={event => setNewGameTitle(event.target.value)} />
+                </label>
+                <button className="studio-control studio-accent" type="submit" disabled={isCreatingGame}>Criar quiz</button>
+              </form>
             </div>
           )}
 
@@ -1109,6 +1111,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 </div>
                 {!activeSession && (
                   <button
+                    disabled={!g.questions.length}
                     onClick={() => handleStartSession(g.id)}
                     className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs uppercase cursor-pointer"
                   >
@@ -1117,15 +1120,25 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 )}
               </div>
 
+              {activeSession?.gameId !== g.id && (
+                <button type="button" className="studio-control"
+                  onClick={() => setQuizEditor({ gameId: g.id })}>Adicionar pergunta</button>
+              )}
+              {quizEditor?.gameId === g.id && activeSession?.gameId !== g.id && (
+                <QuizQuestionEditor key={quizEditor.question?.id ?? 'new'} slug={slug} gameId={g.id}
+                  question={quizEditor.question} onCancel={() => setQuizEditor(null)}
+                  onSaved={() => { setQuizEditor(null); void loadStudioState(); }} />
+              )}
+
               {/* Question list */}
               <div className="space-y-3">
                 {g.questions.map((q, idx) => {
                   const isCurrentActive =
-                    activeSession &&
+                    activeSession?.gameId === g.id &&
                     activeSession.currentQuestionIndex === idx &&
                     activeSession.status === 'question_active';
                   const isCurrentEnded =
-                    activeSession &&
+                    activeSession?.gameId === g.id &&
                     activeSession.currentQuestionIndex === idx &&
                     activeSession.status === 'question_ended';
 
@@ -1149,7 +1162,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                             <strong className="text-sm font-semibold">{q.title}</strong>
                             {isCurrentActive && (
                               <span className="px-2 py-0.5 rounded-full text-[10px] bg-rose-500 text-white font-bold animate-pulse">
-                                A DECORRER NO ECRÃ (20s)
+                                A DECORRER NO ECRÃ
                               </span>
                             )}
                             {isCurrentEnded && (
@@ -1178,15 +1191,21 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                           </div>
                         </div>
 
-                        {activeSession && (
+                        {activeSession?.gameId !== g.id && (
+                          <button type="button" className="studio-control"
+                            onClick={() => setQuizEditor({ gameId: g.id, question: q })}>Editar pergunta</button>
+                        )}
+                        {activeSession?.gameId === g.id && (
                           <div className="flex items-center gap-2 self-end md:self-auto">
                             <button
+                              disabled={activeSession.status === 'question_active' || activeSession.status === 'podium' || Boolean(isCurrentEnded)}
                               onClick={() => handleStartQuestion(activeSession.id, idx)}
                               className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs uppercase cursor-pointer"
                             >
                               ▶️ Lançar Pergunta
                             </button>
                             <button
+                              disabled={!isCurrentActive}
                               onClick={() => handleRevealAnswer(activeSession.id)}
                               className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-neutral-200 cursor-pointer"
                             >

@@ -57,7 +57,7 @@ export async function readGuestInvitation(token: string): Promise<GuestInvitatio
 
   return {
     title: event.title, hostName: event.hostName, venue: event.venue, coverTheme: event.coverTheme,
-    eventSlug: dates.dayOpen ? event.slug : null,
+    eventSlug: event.slug,
     photoAlbumUrl: dates.dayOpen ? event.photoAlbumUrl : null,
     liveProgram: dates.dayOpen ? await readLiveProgram(invite.eventId, program) : null,
     ...dates, members, program, menu,

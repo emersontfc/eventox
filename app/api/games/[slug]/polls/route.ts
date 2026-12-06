@@ -3,7 +3,6 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { events } from '@/db/schema';
 import { getEventMembershipContext } from '@/lib/auth';
-import { invitationDates } from '@/lib/guest-invitation';
 import { hasPermission } from '@/lib/permissions';
 import type { PollCommand } from '@/lib/live-voting';
 import {
@@ -23,8 +22,8 @@ function failure(error: unknown) {
   return reply({ error: 'Não foi possível processar a votação.' }, 500);
 }
 
-function eventForSlug(slug: string): { id: number; eventDate: string } {
-  const event = getDb().select({ id: events.id, eventDate: events.eventDate })
+function eventForSlug(slug: string): { id: number } {
+  const event = getDb().select({ id: events.id })
     .from(events).where(eq(events.slug, slug)).get();
   if (!event) throw new PollError(404, 'Evento não encontrado.');
   return event;
@@ -48,7 +47,6 @@ export async function GET(request: Request, { params }: RouteContext) {
     }
 
     const event = eventForSlug(slug);
-    if (!invitationDates(event.eventDate).dayOpen) return reply({ poll: null, voters: [] });
     return reply(getGuestPoll(event.id, request.headers.get('x-eventox-invitation')));
   } catch (error) {
     return failure(error);
@@ -67,7 +65,6 @@ export async function POST(request: Request, { params }: RouteContext) {
 
     if (body.action === 'vote') {
       const event = eventForSlug(slug);
-      if (!invitationDates(event.eventDate).dayOpen) throw new PollError(409, 'As votações começam no dia do evento.');
       if (!isId(body.pollId) || !isId(body.optionId) || (body.member !== 0 && body.member !== 1)) {
         throw new PollError(400, 'Seleciona um convidado e uma opção válidos.');
       }

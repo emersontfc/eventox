@@ -88,7 +88,7 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
   return (
     <section className="live-poll-operator" aria-label="Gerir votações">
       <div className="live-poll-heading"><BarChart3 size={22} aria-hidden="true" /><h2>Votações</h2></div>
-      <p>Os convidados votam pelo convite pessoal, com um voto por pessoa.</p>
+      <p>Ao abrir a votação, os convidados podem votar no convite pessoal, com um voto por pessoa. Usa «Enviar para o ecrã» para projetar.</p>
       {error && <p className="live-poll-error" role="alert">{error}</p>}
       {syncError && <p className="live-poll-error" role="status">Não foi possível atualizar as votações.</p>}
       {feedback && <p className="live-poll-confirmed" role="status">{feedback}</p>}
