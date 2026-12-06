@@ -6,12 +6,14 @@ import {
   CheckCircle2, Clock, Send, Palette, Sparkles, Volume2, Shield,
   Eye, X, Check, Users, MessageSquare, Radio, Maximize2,
   Trophy, HelpCircle, BarChart3, CalendarDays, Cloud, Flame, Plus, ChevronRight,
-  ChevronLeft, Award, ThumbsUp, ArrowRight, Music, AlertCircle
+  ChevronLeft, Award, ThumbsUp, ArrowRight, Music, AlertCircle, Copy
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import ProjectionQueue from './ProjectionQueue';
 import LiveProgramControl from './LiveProgramControl';
 import PollOperatorPanel from './PollOperatorPanel';
+import { useLiveRefresh } from '@/hooks/use-live-refresh';
+import { projectorFrame, PROJECTOR_TIMEOUT_MS, type ProjectorReport } from '@/lib/projector-status';
 
 interface Scene {
   id: number;
@@ -118,6 +120,32 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [tickerInput, setTickerInput] = useState('');
   const [emergencyText, setEmergencyText] = useState('Atenção a todos os presentes: por favor aguardem instruções da organização.');
   const [nowTime, setNowTime] = useState(Date.now());
+  const [projector, setProjector] = useState<(ProjectorReport & { loadedAt: number }) | null>(null);
+  const [projectorUnavailable, setProjectorUnavailable] = useState(false);
+
+  const loadProjector = useCallback(async (signal: AbortSignal) => {
+    try {
+      const response = await fetch(`/api/screen/${encodeURIComponent(slug)}/projector`, {
+        signal,
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error('Estado do projetor indisponível.');
+      const report = await response.json() as ProjectorReport;
+      if (signal.aborted) return;
+      setProjector({ ...report, loadedAt: Date.now() });
+      setProjectorUnavailable(false);
+    } catch {
+      if (!signal.aborted) setProjectorUnavailable(true);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadProjector(controller.signal);
+    return () => controller.abort();
+  }, [loadProjector]);
+
+  useLiveRefresh(true, loadProjector);
 
   useEffect(() => {
     const timer = setInterval(() => setNowTime(Date.now()), 1000);
@@ -546,6 +574,36 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   };
 
   const currentScene = screenData?.settings?.activeSceneId || 'welcome';
+  const projectorPath = projector
+    ? `/${encodeURIComponent(slug)}/screen#projector=${encodeURIComponent(projector.token)}`
+    : null;
+  const lastReport = projector?.lastReport ?? null;
+  const reportAge = projector && lastReport
+    ? Math.max(0, projector.checkedAt - lastReport.receivedAt + nowTime - projector.loadedAt)
+    : null;
+  const projectorOnline = reportAge !== null && reportAge < PROJECTOR_TIMEOUT_MS;
+  const frame = lastReport?.frame;
+  const expectedFrame = screenData?.settings ? projectorFrame(screenData.settings, screenData.projection) : null;
+  const frameMatches = Boolean(expectedFrame && frame &&
+    expectedFrame.emergency === frame.emergency &&
+    (expectedFrame.emergency ||
+      (expectedFrame.projectionId !== null
+        ? expectedFrame.projectionId === frame.projectionId
+        : frame.projectionId === null && expectedFrame.sceneId === frame.sceneId &&
+          expectedFrame.sceneStartedAt === frame.sceneStartedAt)));
+  const reportedScene = frame
+    ? frame.emergency ? 'Aviso de emergência' : frame.projectionId ? 'Projeção especial' : sceneTitle(frame.sceneId)
+    : null;
+
+  async function copyProjectorLink() {
+    if (!projectorPath) return;
+    try {
+      await navigator.clipboard.writeText(new URL(projectorPath, window.location.origin).href);
+      showToast('Link do projetor copiado.');
+    } catch {
+      setError('Não foi possível copiar. Clica com o botão direito em «Abrir projetor» para copiar o endereço.');
+    }
+  }
   const isPaused = Boolean(screenData?.settings?.isPaused || screenData?.settings?.holdScene);
   const isEmergency = Boolean(screenData?.settings?.emergencyMode);
   const tickerText = screenData?.settings?.broadcastTicker;
@@ -601,8 +659,13 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           <button type="button" className="studio-control" onClick={() => { setError(null); void loadStudioState(); }}>
             <RefreshCw size={16} /> Atualizar
           </button>
-          <a className="studio-control studio-accent" href={`/${slug}/screen`} target="_blank" rel="noopener noreferrer" title="Abrir ecrã limpo para OBS Studio ou Projetor">
-            <ExternalLink size={17} /> Abrir Tela (OBS Feed)
+          {projectorPath && (
+            <button type="button" className="studio-control" onClick={copyProjectorLink}>
+              <Copy size={16} /> Copiar link do projetor
+            </button>
+          )}
+          <a className="studio-control studio-accent" href={projectorPath ?? `/${encodeURIComponent(slug)}/screen`} target="_blank" rel="noopener noreferrer">
+            <ExternalLink size={17} /> {projectorPath ? 'Abrir projetor' : 'Abrir ecrã'}
           </a>
         </div>
       </header>
@@ -613,6 +676,16 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         {screenData && <span>No ar <strong>{screenData.projection ? 'Projeção' : sceneTitle(currentScene)}</strong></span>}
         {screenData && <span>{isPaused ? 'Rotação em pausa' : screenData.settings?.autoRotate === false ? 'Rotação manual' : 'Rotação ativa'}</span>}
         {isEmergency && <strong className="studio-alert-state">Alerta ativo</strong>}
+      </div>
+      <div className="studio-status-row">
+        <strong className="studio-sync" data-connected={projectorOnline} aria-live="polite">
+          {projectorUnavailable ? 'Estado do projetor indisponível'
+            : !projector ? 'A consultar projetor…'
+              : projectorOnline ? 'Projetor ligado' : lastReport ? 'Projetor sem sinal' : 'À espera do projetor'}
+        </strong>
+        {reportedScene && <span>Última cena confirmada <strong>{reportedScene}</strong></span>}
+        {reportAge !== null && <span>Último sinal há {Math.floor(reportAge / 1000)} s</span>}
+        {projectorOnline && expectedFrame && !frameMatches && <span>A aguardar confirmação da cena atual</span>}
       </div>
       {error && (
         <div role="alert" className="studio-error">

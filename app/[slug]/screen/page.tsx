@@ -3,6 +3,7 @@ import type { ProgramItem } from '../../../lib/event-program';
 import type { ActiveProjection } from '@/lib/projection';
 import type { PublicLiveProgram } from '@/lib/live-program';
 import type { LivePoll } from '@/lib/live-voting';
+import { projectorFrame, PROJECTOR_HEARTBEAT_MS } from '@/lib/projector-status';
 import ProjectionPreview from '@/components/ProjectionPreview';
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
@@ -133,6 +134,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [contentPage, setContentPage] = useState(0);
   const [previewMode, setPreviewMode] = useState(false);
   const [previewScene, setPreviewScene] = useState<string | null>(null);
+  const [projectorToken, setProjectorToken] = useState('');
   const [welcomeOverlayGuest, setWelcomeOverlayGuest] = useState<ScreenData['recentArrivals'][number] | null>(null);
   const knownArrivalIdsRef = useRef<Set<number> | null>(null);
   const welcomeTimerRef = useRef<number | null>(null);
@@ -143,7 +145,15 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     if (query.get('preview') === '1') {
       setPreviewMode(true);
       setPreviewScene(query.get('scene') || null);
+      return;
     }
+
+    const readProjectorLink = () => {
+      setProjectorToken(new URLSearchParams(window.location.hash.slice(1)).get('projector') ?? '');
+    };
+    readProjectorLink();
+    window.addEventListener('hashchange', readProjectorLink);
+    return () => window.removeEventListener('hashchange', readProjectorLink);
   }, []);
 
   useEffect(() => {
@@ -347,6 +357,52 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     }, Math.max(0, projectionExpiry - projectionServerTime));
     return () => window.clearTimeout(timeout);
   }, [projectionExpiry, projectionId, projectionServerTime]);
+
+  const renderedFrame = screenData && projectorToken
+    ? JSON.stringify(projectorFrame(screenData.settings, screenData.projection))
+    : null;
+
+  useEffect(() => {
+    if (!slug || !projectorToken || !renderedFrame) return;
+
+    const controller = new AbortController();
+    let paint = 0;
+    let sending = false;
+    const send = async () => {
+      if (sending || document.hidden || controller.signal.aborted) return;
+      sending = true;
+      try {
+        await fetch(`/api/screen/${encodeURIComponent(slug)}/projector`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${projectorToken}`, 'Content-Type': 'application/json' },
+          body: renderedFrame,
+          signal: controller.signal,
+        });
+      } catch {
+        // Retry with the next report when the connection returns.
+      } finally {
+        sending = false;
+      }
+    };
+    const reportAfterPaint = () => {
+      window.cancelAnimationFrame(paint);
+      paint = window.requestAnimationFrame(() => {
+        paint = window.requestAnimationFrame(() => void send());
+      });
+    };
+
+    reportAfterPaint();
+    const timer = window.setInterval(reportAfterPaint, PROJECTOR_HEARTBEAT_MS);
+    document.addEventListener('visibilitychange', reportAfterPaint);
+    window.addEventListener('online', reportAfterPaint);
+    return () => {
+      controller.abort();
+      window.cancelAnimationFrame(paint);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', reportAfterPaint);
+      window.removeEventListener('online', reportAfterPaint);
+    };
+  }, [slug, projectorToken, renderedFrame]);
 
   // Generate high-resolution QR Code for Participant Join
   useEffect(() => {
