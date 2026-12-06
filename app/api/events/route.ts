@@ -100,7 +100,7 @@ export async function POST(request: Request) {
       passcode: securePasscodeHash,
       description,
       coverTheme,
-      photoAlbumUrl: photoAlbumUrl || null,
+      photoAlbumUrl,
       createdAt: timestamp,
     }).returning();
 

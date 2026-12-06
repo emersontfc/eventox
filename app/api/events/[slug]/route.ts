@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../db';
 import { events, guestTables, guests, menuItems, playlist, galleryMedia, guestbookMessages, guestInvitations, settings } from '../../../../db/schema';
-import { eq, and, desc, sql, ne, notExists, or } from 'drizzle-orm';
+import { eq, and, count, desc, inArray, sql, ne, notExists, or } from 'drizzle-orm';
 import { hasGuestInvitation } from '../../../../lib/guest-invitation-server';
 import { EVENT_THEMES } from '../../../../lib/event-themes';
 import { isEventAdmin } from '../../../../lib/auth';
@@ -16,6 +16,14 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
 
     if (!event) {
       return NextResponse.json({ error: 'Evento não encontrado.' }, { status: 404 });
+    }
+
+    if (new URL(request.url).searchParams.get('summary') === 'guests') {
+      const [summary] = await db.select({ confirmedGuests: count() }).from(guests)
+        .where(and(eq(guests.eventId, event.id), inArray(guests.status, ['confirmado', 'presente'])));
+      return NextResponse.json({ confirmedGuests: summary?.confirmedGuests ?? 0 }, {
+        headers: { 'Cache-Control': 'no-store' },
+      });
     }
 
     const admin = await isEventAdmin(slug);
@@ -160,11 +168,14 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     // 2. RSVP status update (confirmado / recusado)
     if (action === 'rsvp-confirm') {
       const id = Number(body.guestId);
-      if (!id) throw new Error('Identificador de convidado inválido.');
+      if (!Number.isInteger(id) || id < 1) throw new Error('Identificador de convidado inválido.');
 
       const newStatus = body.status === 'recusado' ? 'recusado' : 'confirmado';
       const [updated] = await db.update(guests)
-        .set({ status: newStatus, notes: body.notes ? String(body.notes).slice(0, 500) : '' })
+        .set({
+          status: newStatus,
+          ...(body.notes !== undefined ? { notes: String(body.notes || '').slice(0, 500) } : {}),
+        })
         .where(and(eq(guests.id, id), eq(guests.eventId, event.id), ne(guests.status, 'presente'),
           notExists(db.select({ token: guestInvitations.token }).from(guestInvitations).where(and(
             eq(guestInvitations.eventId, event.id),

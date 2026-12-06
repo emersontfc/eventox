@@ -6,7 +6,10 @@ export const metadata = { title: 'Painel do organizador', robots: { index: false
 
 export const dynamic = 'force-dynamic';
 
-export default async function OrganizerPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function OrganizerPage({ params, searchParams }: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
   const { slug } = await params;
   const access = await getEventMembershipContext(slug);
   if (!access) {
@@ -23,9 +26,11 @@ export default async function OrganizerPage({ params }: { params: Promise<{ slug
     redirect(`/conta?continuar=${encodeURIComponent(`/${slug}/organizar`)}`);
   }
 
+  const { tab } = await searchParams;
   return (
     <AdminDashboard
       slug={access.event.slug}
+      initialTab={typeof tab === 'string' ? tab : undefined}
       role={access.role}
       permissions={access.permissions}
     />

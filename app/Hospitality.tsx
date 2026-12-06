@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown, ArrowUp, Check, ClipboardList, ExternalLink, GlassWater,
   Minus, Music2, Package, Play, Plus, Search, Trash2, UtensilsCrossed,
   X, Sandwich, Salad, CakeSlice, Wine, List, Eye, EyeOff, Pencil, Sparkles, User
 } from 'lucide-react';
 import { menuCategories, menuGroups, menuCategory, type MenuCategory } from '../lib/menu-categories';
+import { useLiveRefresh } from '../hooks/use-live-refresh';
 import EmbeddedMusicPlayer from '../components/EmbeddedMusicPlayer';
 
 type Table = { id: number; name: string };
@@ -89,7 +90,7 @@ export default function Hospitality({
   const [category, setCategory] = useState<MenuCategory | 'todos'>('todos');
   const [search, setSearch] = useState('');
   const [visibility, setVisibility] = useState('todos');
-  const [orderTable, setOrderTable] = useState(tables[0]?.id ?? 1);
+  const [selectedTable, setOrderTable] = useState(0);
   const [orderGuestId, setOrderGuestId] = useState<number>(0);
   const [orderCustomGuest, setOrderCustomGuest] = useState<string>('');
   const [orderItem, setOrderItem] = useState(0);
@@ -136,6 +137,10 @@ export default function Hospitality({
     return [];
   }, [data.guests, propGuests]);
 
+  const selectedGuest = allGuests.find(guest => guest.id === orderGuestId);
+  const requestedTable = selectedGuest?.tableId || selectedTable;
+  const orderTable = tables.find(table => table.id === requestedTable)?.id ?? tables[0]?.id ?? 0;
+
   const tableGuests = useMemo(() => {
     return allGuests.filter((g) => Number(g.tableId) === Number(orderTable));
   }, [allGuests, orderTable]);
@@ -144,16 +149,26 @@ export default function Hospitality({
     return allGuests.filter((g) => Number(g.tableId) !== Number(orderTable));
   }, [allGuests, orderTable]);
 
-  const load = async () => {
-    const res = await fetch('/api/hospitality?slug=' + encodeURIComponent(slug), { cache: 'no-store' });
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const res = await fetch('/api/hospitality?slug=' + encodeURIComponent(slug), { cache: 'no-store', signal });
     const json = (await res.json()) as Payload & { error?: string };
-    if (!res.ok) throw Error(json.error);
-    setData(json);
-  };
+    if (!res.ok) throw new Error(json.error || 'Não foi possível carregar o serviço.');
+    if (!signal?.aborted) setData(json);
+  }, [slug]);
 
   useEffect(() => {
-    load().catch((e) => setError(e.message)).finally(() => setLoading(false));
-  }, [slug]);
+    const controller = new AbortController();
+    load(controller.signal)
+      .catch(error => {
+        if (!controller.signal.aborted) setError(error.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [load]);
+
+  useLiveRefresh(mode === 'orders' && !busy && !loading, load);
 
   const act = async (body: Record<string, unknown>) => {
     setBusy(true);
@@ -625,7 +640,7 @@ export default function Hospitality({
                   />
                 </label>
 
-                <button className="primary" disabled={busy || !orderItem || !available.length}>
+                <button className="primary" disabled={busy || !orderTable || !available.some(item => item.id === orderItem) || (orderGuestId > 0 && !selectedGuest)}>
                   <Plus size={17} /> Registar pedido para mesa
                 </button>
               </form>
@@ -661,7 +676,7 @@ export default function Hospitality({
               </div>
 
               {ordered.map((o) => {
-                const guestDisplay = o.guestName || allGuests.find((g) => g.id === o.guestId)?.name;
+                const guestDisplay = allGuests.find((g) => g.id === o.guestId)?.name || o.guestName;
                 return (
                   <article className="h-order" key={o.id}>
                     <div className="h-order-id">

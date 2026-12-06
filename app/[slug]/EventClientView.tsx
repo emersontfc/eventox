@@ -3,7 +3,7 @@ import PublicEventMenu from '../../components/PublicEventMenu';
 import ProgramTimeline from '../../components/ProgramTimeline';
 import type { ProgramItem } from '../../lib/event-program';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import {
   CalendarDays, MapPin, Search, Check, Sparkles, Lock, ArrowRight,
   UtensilsCrossed, CheckCircle2, UserCheck, X, Shield, Clock3, Heart,
@@ -12,6 +12,7 @@ import {
   Award, QrCode as QrCodeIcon, Disc3, Palette
 } from 'lucide-react';
 import QRCode from 'qrcode';
+import { useLiveRefresh } from '../../hooks/use-live-refresh';
 import Countdown from '../../components/Countdown';
 import AuthModal from '../../components/AuthModal';
 import Confetti from '../../components/Confetti';
@@ -65,6 +66,13 @@ interface MenuItemDisplay {
   isAvailable?: boolean;
 }
 
+const guestStatuses: Record<string, string> = {
+  pendente: 'A aguardar confirmação',
+  confirmado: 'Confirmado',
+  recusado: 'Não comparece',
+  presente: 'Presente',
+};
+
 export default function EventClientView({
   event,
   initialAdmin = false,
@@ -89,9 +97,11 @@ export default function EventClientView({
 
   // Search & RSVP state
   const [searchQuery, setSearchQuery] = useState('');
+  const [lastSearch, setLastSearch] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<GuestSearchResult[]>([]);
-  const [selectedGuest, setSelectedGuest] = useState<GuestSearchResult | null>(null);
+  const [selectedGuestId, setSelectedGuestId] = useState<number | null>(null);
+  const selectedGuest = searchResults.find(guest => guest.id === selectedGuestId);
   const [rsvpMessage, setRsvpMessage] = useState<string>('');
   const [rsvpLoading, setRsvpLoading] = useState(false);
 
@@ -175,7 +185,7 @@ export default function EventClientView({
         const data = (await res.json()) as any;
         if (data.event?.coverTheme) setCurrentTheme(data.event.coverTheme);
         if (data.playlist) setPlaylist(data.playlist);
-        if (data.stats?.confirmedGuests) setConfirmedCount(data.stats.confirmedGuests);
+        if (typeof data.stats?.confirmedGuests === 'number') setConfirmedCount(data.stats.confirmedGuests);
         if (data.menu && Array.isArray(data.menu)) setMenuItemsList(data.menu);
       } catch {
         // Non-blocking
@@ -186,8 +196,8 @@ export default function EventClientView({
 
   // Generate QR Code for Selected Guest VIP Pass
   useEffect(() => {
-    if (typeof window !== 'undefined' && selectedGuest && event.slug) {
-      const checkinUrl = `${window.location.origin}/${event.slug}?guestId=${selectedGuest.id}&token=vip`;
+    if (selectedGuestId !== null && event.slug) {
+      const checkinUrl = `${window.location.origin}/${event.slug}?guestId=${selectedGuestId}&token=vip`;
       QRCode.toDataURL(checkinUrl, {
         width: 320,
         margin: 1,
@@ -199,23 +209,49 @@ export default function EventClientView({
     } else {
       setTicketQrUrl('');
     }
-  }, [selectedGuest, event.slug]);
+  }, [selectedGuestId, event.slug]);
 
-  // Handle guest search
+  const searchGuests = useCallback(async (name: string, signal?: AbortSignal) => {
+    const res = await fetch(`/api/events/${encodeURIComponent(event.slug)}`, {
+      method: 'POST',
+      cache: 'no-store',
+      signal,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'guest-search', name }),
+    });
+    const data = await res.json() as { results?: GuestSearchResult[]; error?: string };
+    if (!res.ok) throw new Error(data.error || 'Não foi possível pesquisar os convidados.');
+    return data.results ?? [];
+  }, [event.slug]);
+
+  const refreshGuestSearch = useCallback(async (signal: AbortSignal) => {
+    const results = await searchGuests(lastSearch, signal);
+    if (signal.aborted) return;
+    setSearchResults(results);
+    setSelectedGuestId(id => results.some(guest => guest.id === id) ? id : null);
+  }, [lastSearch, searchGuests]);
+
+  useLiveRefresh(activeTab === 'seating' && Boolean(lastSearch) && !searching && !rsvpLoading && !selfRegLoading, refreshGuestSearch);
+
+  const refreshConfirmedCount = useCallback(async (signal: AbortSignal) => {
+    const res = await fetch(`/api/events/${encodeURIComponent(event.slug)}?summary=guests`, { cache: 'no-store', signal });
+    if (!res.ok) return;
+    const { confirmedGuests } = await res.json() as { confirmedGuests: number };
+    if (!signal.aborted) setConfirmedCount(confirmedGuests);
+  }, [event.slug]);
+
+  useLiveRefresh(!rsvpLoading, refreshConfirmedCount);
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim() || searchQuery.length < 2) return;
+    const name = searchQuery.trim();
+    if (name.length < 2 || searching || rsvpLoading || selfRegLoading) return;
     setSearching(true);
-    setSelectedGuest(null);
+    setSelectedGuestId(null);
     setRsvpMessage('');
+    setLastSearch(name);
     try {
-      const res = await fetch(`/api/events/${encodeURIComponent(event.slug)}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'guest-search', name: searchQuery }),
-      });
-      const data = await res.json() as { results?: GuestSearchResult[]; error?: string };
-      setSearchResults(data.results || []);
+      setSearchResults(await searchGuests(name));
     } catch {
       setSearchResults([]);
     } finally {
@@ -225,7 +261,7 @@ export default function EventClientView({
 
   // Handle RSVP confirmation or decline
   const handleRsvp = async (status: 'confirmado' | 'recusado') => {
-    if (!selectedGuest) return;
+    if (!selectedGuest || rsvpLoading) return;
     setRsvpLoading(true);
     setRsvpMessage('');
     try {
@@ -241,11 +277,13 @@ export default function EventClientView({
       const data = await res.json() as { ok?: boolean; status?: string; error?: string };
       if (!res.ok) throw new Error(data.error || 'Erro ao registar confirmação');
 
-      setSelectedGuest({ ...selectedGuest, status });
+      setSearchResults(current => current.map(guest =>
+        guest.id === selectedGuest.id ? { ...guest, status } : guest));
+      const wasConfirmed = selectedGuest.status === 'confirmado' || selectedGuest.status === 'presente';
+      setConfirmedCount(count => Math.max(0, count + Number(status === 'confirmado') - Number(wasConfirmed)));
       if (status === 'confirmado') {
         setShowConfetti(true);
         setRsvpMessage('✦ Presença confirmada com sucesso! O teu lugar de honra na mesa está garantido.');
-        setConfirmedCount((c) => c + 1);
       } else {
         setRsvpMessage('Agradecemos por nos avisar que não poderás comparecer.');
       }
@@ -289,7 +327,9 @@ export default function EventClientView({
         throw new Error(data.error || 'Erro ao registar convidado.');
       }
 
-      setSelectedGuest(data.guest);
+      setLastSearch(data.guest.name);
+      setSearchResults([data.guest]);
+      setSelectedGuestId(data.guest.id);
       setShowSelfReg(false);
       setShowConfetti(true);
       setRsvpMessage(
@@ -564,7 +604,7 @@ export default function EventClientView({
                   required
                 />
               </div>
-              <button type="submit" className="primary-button" disabled={searching}>
+              <button type="submit" className="primary-button" disabled={searching || rsvpLoading || selfRegLoading}>
                 {searching ? 'A pesquisar…' : 'Consultar Lugar →'}
               </button>
             </form>
@@ -578,7 +618,7 @@ export default function EventClientView({
                     key={guest.id}
                     className="search-result-item"
                     onClick={() => {
-                      setSelectedGuest(guest);
+                      setSelectedGuestId(guest.id);
                       setRsvpMessage('');
                     }}
                   >
@@ -589,11 +629,7 @@ export default function EventClientView({
                       </small>
                     </div>
                     <span className={`status-badge ${guest.status}`}>
-                      {guest.status === 'confirmado'
-                        ? 'Confirmado'
-                        : guest.status === 'recusado'
-                        ? 'Não comparece'
-                        : 'Aguardar Confirmação'}
+                      {guestStatuses[guest.status] ?? guest.status}
                     </span>
                   </div>
                 ))}
@@ -601,7 +637,7 @@ export default function EventClientView({
             )}
 
             {/* No search results hint */}
-            {searchResults.length === 0 && searchQuery && !searching && (
+            {searchResults.length === 0 && lastSearch && !searching && (
               <div className="no-results-hint">
                 <p>Não encontrámos nenhum convidado com esse nome na lista prévia.</p>
                 <button
@@ -645,7 +681,7 @@ export default function EventClientView({
                         <div className="vip-ticket-item">
                           <span>ESTADO</span>
                           <strong style={{ color: selectedGuest.status === 'confirmado' ? '#92e8a6' : '#edd38c' }}>
-                            {selectedGuest.status === 'confirmado' ? '✓ Presença Confirmada' : 'Aguardar Resposta'}
+                            {guestStatuses[selectedGuest.status] ?? selectedGuest.status}
                           </strong>
                         </div>
                         <div className="vip-ticket-item">
@@ -680,14 +716,14 @@ export default function EventClientView({
                     <div className="rsvp-buttons">
                       <button
                         className="confirm-btn"
-                        disabled={rsvpLoading || selectedGuest.status === 'confirmado'}
+                        disabled={rsvpLoading || selectedGuest.status === 'confirmado' || selectedGuest.status === 'presente'}
                         onClick={() => handleRsvp('confirmado')}
                       >
                         <Check size={18} /> Confirmar Presença
                       </button>
                       <button
                         className="decline-btn"
-                        disabled={rsvpLoading || selectedGuest.status === 'recusado'}
+                        disabled={rsvpLoading || selectedGuest.status === 'recusado' || selectedGuest.status === 'presente'}
                         onClick={() => handleRsvp('recusado')}
                       >
                         <X size={18} /> Não Poderei Comparecer
@@ -724,7 +760,7 @@ export default function EventClientView({
 
                     <button
                       onClick={() => {
-                        setSelectedGuest(null);
+                        setSelectedGuestId(null);
                         setRsvpMessage('');
                       }}
                       className="vip-change-btn"

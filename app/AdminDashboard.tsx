@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays, Camera, Mail, Check, Clock3, Download, Edit3, Eye, GlassWater, Heart,
   LayoutDashboard, MapPin, Menu, Music2, Plus, Search, Settings2, Sparkles,
@@ -9,6 +9,7 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import QRCode from 'qrcode';
+import { useLiveRefresh } from '../hooks/use-live-refresh';
 import { hasPermission } from '../lib/permissions';
 import Hospitality from './Hospitality';
 import GuestImport from './GuestImport';
@@ -111,17 +112,26 @@ export default function AdminDashboard({
   role = 'admin',
   permissions = ['*'],
   onExit,
+  initialTab,
 }: {
   slug: string;
   role?: string;
   permissions?: string[];
   onExit?: () => void;
+  initialTab?: string;
 }) {
   const can = (permission: string) => hasPermission(role, permissions, permission);
   const [data, setData] = useState<Data>(initial);
-  const [tab, setTab] = useState(() => can('event:manage')
-    ? 'overview'
-    : role === 'recepcao' ? 'reception' : Object.keys(sectionPermissions).find(section => can(sectionPermissions[section])) || 'overview');
+  const [tab, setTab] = useState(() => {
+    if (initialTab === 'overview') return initialTab;
+    if (initialTab && Object.hasOwn(sectionPermissions, initialTab) && can(sectionPermissions[initialTab])) {
+      return initialTab;
+    }
+    if (can('event:manage')) return 'overview';
+    return role === 'recepcao'
+      ? 'reception'
+      : Object.keys(sectionPermissions).find(section => can(sectionPermissions[section])) || 'overview';
+  });
   const [programDirty, setProgramDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -179,23 +189,38 @@ export default function AdminDashboard({
     }
   };
 
-  const load = async () => {
+  const fetchData = useCallback(async (signal?: AbortSignal) => {
+    const response = await fetch(`/api/management?slug=${encodeURIComponent(slug)}`, { cache: 'no-store', signal });
+    const next = await response.json() as Data & { error?: string };
+    if (!response.ok) throw new Error(next.error || 'Erro ao carregar dados');
+    return next;
+  }, [slug]);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const r = await fetch(`/api/management?slug=${encodeURIComponent(slug)}`, { cache: 'no-store' });
-      const j = await r.json() as Data & { error?: string };
-      if (!r.ok) throw new Error(j.error || 'Erro ao carregar dados');
-      setData(j);
-      setPrefs(j.settings || initial.settings);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro ao carregar');
+      const next = await fetchData(signal);
+      if (signal?.aborted) return;
+      setData(next);
+      setPrefs(next.settings || initial.settings);
+    } catch (error) {
+      if (!signal?.aborted) setError(error instanceof Error ? error.message : 'Erro ao carregar');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [fetchData]);
 
   useEffect(() => {
-    load();
-  }, [slug]);
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const refreshGuestsAndTables = useCallback(async (signal: AbortSignal) => {
+    const { guests, tables, pendingOrders } = await fetchData(signal);
+    if (!signal.aborted) setData(current => ({ ...current, guests, tables, pendingOrders }));
+  }, [fetchData]);
+
+  useLiveRefresh(!loading && !saving && !importOpen, refreshGuestsAndTables);
 
   const save = async (body: Record<string, unknown>) => {
     setSaving(true);
@@ -297,6 +322,9 @@ export default function AdminDashboard({
     }
     if (name !== 'orders') setOrderFilter('ativos');
     if (name === 'overview' || can(sectionPermissions[name])) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', name);
+      window.history.replaceState(window.history.state, '', url);
       setTab(name);
       if (name !== tab) window.requestAnimationFrame(() => {
         window.scrollTo(0, 0);

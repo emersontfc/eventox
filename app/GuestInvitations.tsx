@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Link2, Search, Users, X } from 'lucide-react';
+
+import { useLiveRefresh } from '../hooks/use-live-refresh';
 
 type Guest = { id: number; name: string; tableName: string | null };
 type Invitation = { token: string; guestId: number; companionId: number | null };
@@ -21,18 +23,25 @@ export default function GuestInvitations({ slug }: { slug: string }) {
   const [copied, setCopied] = useState('');
   const [reload, setReload] = useState(0);
 
+  const refreshInvitations = useCallback(async (signal: AbortSignal) => {
+    const response = await fetch(endpoint, { cache: 'no-store', signal });
+    const data = await response.json() as { invitations: Invitation[]; guests: Guest[]; error?: string };
+    if (!response.ok) throw new Error(data.error);
+    if (signal.aborted) return;
+    setInvitations(data.invitations);
+    setGuests(data.guests);
+    setSelected(ids => ids.filter(id => data.guests.some(guest => guest.id === id)));
+  }, [endpoint]);
+
   useEffect(() => {
     const controller = new AbortController();
-    fetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async response => {
-      const data = (await response.json()) as any;
-      if (!response.ok) throw new Error(data.error);
-      setInvitations(data.invitations);
-      setGuests(data.guests);
-    }).catch(failure => {
+    refreshInvitations(controller.signal).catch(failure => {
       if (!controller.signal.aborted) setError(failure.message || 'Não foi possível carregar os convites.');
     });
     return () => controller.abort();
-  }, [endpoint, reload]);
+  }, [refreshInvitations, reload]);
+
+  useLiveRefresh(invitations !== null && !busy, refreshInvitations);
 
   const guestNames = new Map(guests.map(guest => [guest.id, guest.name]));
   const invitationsByGuest = new Map<number, Invitation>();
