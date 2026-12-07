@@ -184,7 +184,7 @@ export function canOpenMcPanel(role: string, permissions: string[]) {
 }
 
 export const MODULE_ACTIONS = [
-  { module: 'guests', label: 'Convidados & RSVP', actions: ['view', 'create', 'edit', 'delete', 'checkin', 'rsvp', 'invite'] },
+  { module: 'guests', label: 'Convidados & RSVP', actions: ['view', 'create', 'edit', 'checkin', 'rsvp', 'invite'] },
   { module: 'tables', label: 'Mesas & Lugares', actions: ['view', 'create', 'edit', 'delete'] },
   { module: 'hospitality', label: 'Bar & Catering', actions: ['view', 'order', 'stock', 'menu:manage'] },
   { module: 'screen', label: 'Modo Ecrã / Eventox Live', actions: ['view', 'control', 'design', 'messages', 'scenes'] },

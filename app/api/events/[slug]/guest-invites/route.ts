@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, isNull } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../../db';
 import { guests, guestInvitations, guestTables } from '../../../../../db/schema';
@@ -28,7 +28,7 @@ export async function GET(_request: Request, context: Context) {
     id: guests.id, name: guests.name, tableName: guestTables.name,
   }).from(guests)
     .leftJoin(guestTables, and(eq(guestTables.id, guests.tableId), eq(guestTables.eventId, event.id)))
-    .where(eq(guests.eventId, event.id)).orderBy(asc(guests.name)).all();
+    .where(and(eq(guests.eventId, event.id), isNull(guests.deletedAt))).orderBy(asc(guests.name)).all();
   return json({ invitations, guests: inviteGuests });
 }
 
@@ -45,7 +45,7 @@ export async function POST(request: Request, context: Context) {
   const db = getDb();
   const result = db.transaction((tx: typeof db) => {
     const found = tx.select({ id: guests.id }).from(guests)
-      .where(and(eq(guests.eventId, event.id), inArray(guests.id, ids))).all();
+      .where(and(eq(guests.eventId, event.id), isNull(guests.deletedAt), inArray(guests.id, ids))).all();
     if (found.length !== ids.length) return { error: 'Um dos convidados já não está na lista.', status: 404 };
 
     const related: (typeof guestInvitations.$inferSelect)[] = tx.select().from(guestInvitations).where(and(

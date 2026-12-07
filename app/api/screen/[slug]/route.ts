@@ -5,7 +5,7 @@ import {
   galleryMedia, quotesLibrary, guests, guestTables, settings as siteSettings,
   gameSessions, gameQuestions, gameParticipants, liveInteractions
 } from '@/db/schema';
-import { eq, and, desc, asc, ne, sql, inArray } from 'drizzle-orm';
+import { eq, and, desc, asc, ne, sql, inArray, isNull } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
 import { readProgram } from '@/lib/event-program-server';
 import { advanceScreenIfDue, publishScreenScene } from '@/lib/screen-scene-server';
@@ -116,7 +116,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       })
       .from(guests)
       .leftJoin(guestTables, eq(guests.tableId, guestTables.id))
-      .where(and(eq(guests.eventId, event.id), eq(guests.status, 'presente')))
+      .where(and(eq(guests.eventId, event.id), isNull(guests.deletedAt), eq(guests.status, 'presente')))
       .orderBy(desc(guests.id));
 
     const [arrivalsOrderRow] = await db

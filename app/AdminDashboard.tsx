@@ -5,7 +5,7 @@ import {
   LayoutDashboard, MapPin, Menu, Music2, Plus, Search, Settings2, Sparkles,
   Trash2, Users, UtensilsCrossed, ClipboardList, X, LogOut, ExternalLink,
   Copy, CheckCheck, Link2, Share2, QrCode, Monitor, Shield, UserCheck, Radio,
-  MonitorPlay, Palette, Crown, Mic2,
+  MonitorPlay, Palette, Crown, Mic2, RotateCcw,
   type LucideIcon
 } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -28,11 +28,13 @@ import LiveStudioDashboard from '../components/LiveStudioDashboard';
 import EventThemeSelector from '../components/EventThemeSelector';
 
 type Table = { id: number; name: string; capacity: number };
-type Guest = { id: number; name: string; phone: string; tableId: number; seat: number; status: string; notes: string };
+type Guest = { id: number; name: string; phone: string; tableId: number; seat: number; status: string; notes: string; deletedAt?: string | null };
 type Data = {
   tables: Table[];
   pendingOrders?: number;
   guests: Guest[];
+  deletedGuests: Guest[];
+  canDeleteGuests: boolean;
   settings: Record<string, string>;
   event?: {
     id: number;
@@ -49,6 +51,8 @@ type Data = {
 const initial: Data = {
   tables: [],
   guests: [],
+  deletedGuests: [],
+  canDeleteGuests: false,
   settings: {
     eventName: 'Celebração de Evento',
     eventDate: '2026-12-11T14:00',
@@ -223,8 +227,8 @@ export default function AdminDashboard({
   }, [load]);
 
   const refreshGuestsAndTables = useCallback(async (signal: AbortSignal) => {
-    const { guests, tables, pendingOrders } = await fetchData(signal);
-    if (!signal.aborted) setData(current => ({ ...current, guests, tables, pendingOrders }));
+    const { guests, deletedGuests, canDeleteGuests, tables, pendingOrders } = await fetchData(signal);
+    if (!signal.aborted) setData(current => ({ ...current, guests, deletedGuests, canDeleteGuests, tables, pendingOrders }));
   }, [fetchData]);
 
   useLiveRefresh(!loading && !saving && !importOpen, refreshGuestsAndTables);
@@ -314,10 +318,27 @@ export default function AdminDashboard({
     setTableModal(null);
   };
 
-  const filtered = useMemo(() => rankGuestNames(data.guests.filter(g =>
-    (!tableFilter || g.tableId === tableFilter) &&
-    (statusFilter === 'todos' || g.status === statusFilter)
-  ), query), [data.guests, query, tableFilter, statusFilter]);
+  const filtered = useMemo(() => {
+    const matches = (guest: Guest, status: string) =>
+      (!tableFilter || guest.tableId === tableFilter) &&
+      (statusFilter === 'todos' || status === statusFilter);
+    return [
+      ...rankGuestNames(data.guests.filter(g => matches(g, g.status)), query),
+      ...rankGuestNames(data.deletedGuests.filter(g => matches(g, 'eliminado')), query),
+    ];
+  }, [data.guests, data.deletedGuests, query, tableFilter, statusFilter]);
+
+  const openGuestRestore = (guest: Guest) => {
+    const originalSeats = free(guest.tableId);
+    const tableId = originalSeats.length ? guest.tableId : sortedTables.find(table => free(table.id).length)?.id;
+    if (tableId === undefined) {
+      setError('Liberta um lugar numa mesa antes de restaurar este convidado.');
+      return;
+    }
+    const seat = originalSeats.includes(guest.seat) ? guest.seat : free(tableId)[0];
+    setError('');
+    setEdit({ ...guest, tableId, seat });
+  };
 
   const yes = data.guests.filter(g => ['confirmado', 'presente'].includes(g.status)).length;
   const pending = data.guests.filter(g => g.status === 'pendente').length;
@@ -569,6 +590,7 @@ export default function AdminDashboard({
                 <span>🟢 <b>{yes}</b> confirmados</span>
                 <span>🟠 <b>{pending}</b> pendentes</span>
                 <span>🔴 <b>{data.guests.filter(g => g.status === 'recusado').length}</b> recusados</span>
+                {data.deletedGuests.length > 0 && <span><b>{data.deletedGuests.length}</b> eliminados</span>}
               </div>
               <div className="list-panel">
                 <div className="filters">
@@ -580,6 +602,7 @@ export default function AdminDashboard({
                   <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
                     <option value="todos">Todos os estados</option>
                     {Object.entries(statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    <option value="eliminado">Eliminado</option>
                   </select>
                 </div>
                 <div className="table-scroll">
@@ -594,7 +617,28 @@ export default function AdminDashboard({
                       </tr>
                     </thead>
                     <tbody>
-                      {filtered.map(g => (
+                      {filtered.map(g => g.deletedAt ? (
+                        <tr key={g.id} className="deleted-guest-row">
+                          <td><b>{g.name}</b><small>{g.phone || 'Sem telefone'}</small></td>
+                          <td>{data.tables.find(t => t.id === g.tableId)?.name || `Mesa ${g.tableId}`}</td>
+                          <td><span className="seat-label">{String(g.seat).padStart(2, '0')}</span></td>
+                          <td><span className="status eliminado">Eliminado</span></td>
+                          <td>
+                            {data.canDeleteGuests && (
+                              <div className="row-buttons">
+                                <button type="button" title="Restaurar convidado" aria-label={`Restaurar ${g.name}`}
+                                  disabled={saving} onClick={() => openGuestRestore(g)}><RotateCcw size={17} /></button>
+                                <button type="button" title="Eliminar definitivamente" aria-label={`Eliminar definitivamente ${g.name}`}
+                                  disabled={saving} onClick={async () => {
+                                    if (confirm(`Eliminar definitivamente «${g.name}»? Esta ação é irreversível.`)) {
+                                      await save({ action: 'guest-delete-permanently', id: g.id, deletedAt: g.deletedAt });
+                                    }
+                                  }}><Trash2 size={17} /></button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ) : (
                         <tr key={g.id}>
                           <td><b>{g.name}</b><small>{g.phone || 'Sem telefone'}</small></td>
                           <td>{data.tables.find(t => t.id === g.tableId)?.name || `Mesa ${g.tableId}`}</td>
@@ -636,7 +680,11 @@ export default function AdminDashboard({
                                 </span>
                               )}
                               {can('guests:edit') && <button title="Editar" onClick={() => setEdit({ ...g })}><Edit3 size={17} /></button>}
-                              {can('guests:delete') && <button title="Eliminar" onClick={async () => { if (confirm('Eliminar este convidado?')) await save({ action: 'guest-delete', id: g.id }); }}><Trash2 size={17} /></button>}
+                              {data.canDeleteGuests && <button type="button" title="Eliminar convidado" aria-label={`Eliminar ${g.name}`}
+                                disabled={saving} onClick={async () => {
+                                  if (confirm(`Eliminar «${g.name}» da lista ativa? Podes restaurar o convidado no fim da lista.`) &&
+                                      await save({ action: 'guest-delete', id: g.id })) setStatusFilter('todos');
+                                }}><Trash2 size={17} /></button>}
                             </div>
                           </td>
                         </tr>
@@ -652,7 +700,7 @@ export default function AdminDashboard({
                     <button className="primary" onClick={() => add()}><Plus size={17} /> Adicionar convidado</button>
                   </div>
                 )}
-                <div className="list-foot">A mostrar {filtered.length} de {data.guests.length} convidados</div>
+                <div className="list-foot">A mostrar {filtered.length} de {data.guests.length + data.deletedGuests.length} convidados</div>
               </div>
             </>
           )}
@@ -858,20 +906,36 @@ export default function AdminDashboard({
             <div className="modal-title">
               <div>
                 <span className="overline">LISTA DE CONVIDADOS</span>
-                <h2>{edit.id ? 'Editar convidado' : 'Novo convidado'}</h2>
+                <h2>{edit.deletedAt ? 'Restaurar convidado' : edit.id ? 'Editar convidado' : 'Novo convidado'}</h2>
               </div>
               <button onClick={() => setEdit(null)}><X /></button>
             </div>
-            <form onSubmit={async e => { e.preventDefault(); if (await save({ action: 'guest-save', ...edit })) setEdit(null); }}>
+            <form onSubmit={async e => {
+              e.preventDefault();
+              const body = edit.deletedAt
+                ? { action: 'guest-restore', id: edit.id, deletedAt: edit.deletedAt, tableId: edit.tableId, seat: edit.seat }
+                : { action: 'guest-save', ...edit };
+              if (await save(body)) {
+                if (edit.deletedAt) {
+                  setStatusFilter('todos');
+                  setTableFilter(0);
+                }
+                setEdit(null);
+              }
+            }}>
+              {edit.deletedAt && <p>Escolhe o lugar para restaurar <strong>{edit.name}</strong>.</p>}
+              {edit.deletedAt && error && <p className="error" role="alert">{error}</p>}
               <div className="form-grid">
-                <label className="field full">Nome completo
-                  <input autoFocus required value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} placeholder="Nome do convidado" />
-                </label>
-                <label className="field full">Telefone / WhatsApp (opcional)
-                  <input value={edit.phone} onChange={e => setEdit({ ...edit, phone: e.target.value })} placeholder="+258 84 000 0000" />
-                </label>
+                {!edit.deletedAt && <>
+                  <label className="field full">Nome completo
+                    <input autoFocus required value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} placeholder="Nome do convidado" />
+                  </label>
+                  <label className="field full">Telefone / WhatsApp (opcional)
+                    <input value={edit.phone} onChange={e => setEdit({ ...edit, phone: e.target.value })} placeholder="+258 84 000 0000" />
+                  </label>
+                </>}
                 <label className="field">Mesa
-                  <select value={edit.tableId} onChange={e => { const id = +e.target.value; setEdit({ ...edit, tableId: id, seat: free(id, edit.id)[0] || 1 }); }}>
+                  <select autoFocus={Boolean(edit.deletedAt)} value={edit.tableId} onChange={e => { const id = +e.target.value; setEdit({ ...edit, tableId: id, seat: free(id, edit.id)[0] || 1 }); }}>
                     {sortedTables.map(t => <option key={t.id} value={t.id} disabled={!free(t.id, edit.id).length}>{t.name} ({t.capacity} lugares)</option>)}
                   </select>
                 </label>
@@ -882,18 +946,20 @@ export default function AdminDashboard({
                     ))}
                   </select>
                 </label>
-                <label className="field full">Confirmação
-                  <select value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value })}>
-                    {Object.entries(statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
-                </label>
-                <label className="field full">Notas
-                  <textarea rows={3} value={edit.notes} onChange={e => setEdit({ ...edit, notes: e.target.value })} placeholder="Observações…" />
-                </label>
+                {!edit.deletedAt && <>
+                  <label className="field full">Confirmação
+                    <select value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value })}>
+                      {Object.entries(statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label className="field full">Notas
+                    <textarea rows={3} value={edit.notes} onChange={e => setEdit({ ...edit, notes: e.target.value })} placeholder="Observações…" />
+                  </label>
+                </>}
               </div>
               <div className="modal-actions">
                 <button type="button" className="outline" onClick={() => setEdit(null)}>Cancelar</button>
-                <button className="primary" disabled={saving}>{saving ? 'A guardar…' : 'Guardar convidado'}</button>
+                <button className="primary" disabled={saving}>{saving ? 'A guardar…' : edit.deletedAt ? 'Restaurar convidado' : 'Guardar convidado'}</button>
               </div>
             </form>
           </div>

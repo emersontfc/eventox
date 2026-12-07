@@ -4833,3 +4833,7 @@ button.search-result-item {
   width: 100%;
   text-align: left;
 }
+
+.list-panel .deleted-guest-row td { background: #fbf7f6; }
+.status.eliminado { background: #f3e5e8; color: #792b40; }
+.deleted-guest-row .row-buttons button { color: #792b40; }

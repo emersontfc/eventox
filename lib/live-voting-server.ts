@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql, isNull } from 'drizzle-orm';
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { getDb } from '../db';
 import { guestInvitations, guests, guestTables, screenSettings, settings } from '../db/schema';
@@ -169,7 +169,7 @@ function invitationVoters(db: ReturnType<typeof getDb>, eventId: number, token: 
   if (!invitation) return [];
   const ids = invitation.companionId === null ? [invitation.guestId] : [invitation.guestId, invitation.companionId];
   const members: { id: number; name: string }[] = db.select({ id: guests.id, name: guests.name })
-    .from(guests).where(and(eq(guests.eventId, eventId), inArray(guests.id, ids))).all();
+    .from(guests).where(and(eq(guests.eventId, eventId), isNull(guests.deletedAt), inArray(guests.id, ids))).all();
   return ids.flatMap((id, member) => {
     const match = members.find(person => person.id === id);
     return match ? [{ ...match, member }] : [];

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable('users', {
@@ -92,7 +93,11 @@ export const guests = sqliteTable('guests', {
   status: text('status').notNull().default('pendente'), // 'pendente' | 'confirmado' | 'presente' | 'recusado'
   notes: text('notes').notNull().default(''),
   createdAt: text('created_at').notNull().default(''),
-}, (table) => [uniqueIndex('guests_event_table_seat_unique').on(table.eventId, table.tableId, table.seat)]);
+  deletedAt: text('deleted_at'),
+}, (table) => [
+  uniqueIndex('guests_event_table_seat_unique').on(table.eventId, table.tableId, table.seat)
+    .where(sql`${table.deletedAt} IS NULL`),
+]);
 
 export const guestInvitations = sqliteTable('guest_invitations', {
   token: text('token').primaryKey().notNull(),

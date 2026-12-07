@@ -203,8 +203,8 @@ export default function InvitationView({ token, initial }: { token: string; init
           </div>
           {error && <p className="invitation-error" role="alert">{error}</p>}
           <div className="invitation-members">
-            {data.members.map((member, index) => (
-              <article className="invitation-member" key={index}>
+            {data.members.map(member => (
+              <article className="invitation-member" key={member.index}>
                 <h3>{member.name}</h3>
                 <p className="invitation-response" data-status={member.status}>{responseLabels[member.status] ?? 'Por confirmar'}</p>
                 {member.seat ? (
@@ -218,12 +218,12 @@ export default function InvitationView({ token, initial }: { token: string; init
                 {member.status !== 'presente' && (
                   <div className="invitation-rsvp-actions">
                     <button type="button" disabled={busy || member.status === 'confirmado'}
-                      onClick={() => respond(index, 'confirmado')} className="invitation-confirm"
+                      onClick={() => respond(member.index, 'confirmado')} className="invitation-confirm"
                       aria-label={`Confirmar presença de ${member.name}`}>
                       <Check size={16} aria-hidden="true" />{member.status === 'confirmado' ? 'Confirmado' : 'Confirmar presença'}
                     </button>
                     <button type="button" disabled={busy || member.status === 'recusado'}
-                      onClick={() => respond(index, 'recusado')}
+                      onClick={() => respond(member.index, 'recusado')}
                       aria-label={`Indicar que ${member.name} não pode ir`}>Não posso ir</button>
                   </div>
                 )}

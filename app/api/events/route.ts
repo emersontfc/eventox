@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getDb } from '../../../db';
 import { events, guestTables } from '../../../db/schema';
 import { eq, desc } from 'drizzle-orm';
-import { hashPasscode, setSessionCookie } from '../../../lib/auth';
+import { getCurrentUser, hashPasscode, setSessionCookie } from '../../../lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +42,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const creator = await getCurrentUser();
+  if (!creator) return NextResponse.json({ error: 'Entra na tua conta para criar um evento.' }, { status: 401 });
+
   try {
     const body = await request.json() as {
       slug?: string;
@@ -101,6 +104,7 @@ export async function POST(request: Request) {
       description,
       coverTheme,
       photoAlbumUrl,
+      ownerId: creator.id,
       createdAt: timestamp,
     }).returning();
 

@@ -2,7 +2,7 @@ import { rankGuestNames } from '@/lib/guest-name-search';
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../db';
 import { events, guestTables, guests, menuItems, playlist, galleryMedia, guestbookMessages, guestInvitations, settings } from '../../../../db/schema';
-import { eq, and, count, desc, inArray, sql, ne, notExists, or } from 'drizzle-orm';
+import { eq, and, count, desc, inArray, sql, ne, notExists, or, isNull } from 'drizzle-orm';
 import { hasGuestInvitation } from '../../../../lib/guest-invitation-server';
 import { EVENT_THEMES } from '../../../../lib/event-themes';
 import { readMenuSections } from '../../../../lib/menu-sections-server';
@@ -35,7 +35,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
 
     if (summaryType === 'guests') {
       const [summary] = await db.select({ confirmedGuests: count() }).from(guests)
-        .where(and(eq(guests.eventId, event.id), inArray(guests.status, ['confirmado', 'presente'])));
+        .where(and(eq(guests.eventId, event.id), isNull(guests.deletedAt), inArray(guests.status, ['confirmado', 'presente'])));
       return NextResponse.json({ confirmedGuests: summary?.confirmedGuests ?? 0 }, {
         headers: { 'Cache-Control': 'no-store' },
       });
@@ -51,7 +51,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       tableId: guests.tableId,
       seat: guests.seat,
       status: guests.status,
-    }).from(guests).where(eq(guests.eventId, event.id));
+    }).from(guests).where(and(eq(guests.eventId, event.id), isNull(guests.deletedAt)));
 
     const totalSeats = tables.reduce((acc: number, t: any) => acc + t.capacity, 0);
     const confirmedCount = allGuests.filter((g: any) => ['confirmado', 'presente'].includes(g.status)).length;
@@ -155,7 +155,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         seat: guests.seat,
         status: guests.status,
         notes: guests.notes,
-      }).from(guests).where(and(eq(guests.eventId, event.id),
+      }).from(guests).where(and(eq(guests.eventId, event.id), isNull(guests.deletedAt),
         notExists(db.select({ token: guestInvitations.token }).from(guestInvitations).where(and(
           eq(guestInvitations.eventId, event.id),
           or(eq(guestInvitations.guestId, guests.id), eq(guestInvitations.companionId, guests.id)),
@@ -189,7 +189,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           status: newStatus,
           ...(body.notes !== undefined ? { notes: String(body.notes || '').slice(0, 500) } : {}),
         })
-        .where(and(eq(guests.id, id), eq(guests.eventId, event.id), ne(guests.status, 'presente'),
+        .where(and(eq(guests.id, id), eq(guests.eventId, event.id), isNull(guests.deletedAt), ne(guests.status, 'presente'),
           notExists(db.select({ token: guestInvitations.token }).from(guestInvitations).where(and(
             eq(guestInvitations.eventId, event.id),
             or(eq(guestInvitations.guestId, id), eq(guestInvitations.companionId, id)),
@@ -214,9 +214,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       // Check if already registered
       const existing = await db.select().from(guests).where(
         and(eq(guests.eventId, event.id), eq(guests.name, rawName))
-      ).limit(1);
+      ).orderBy(guests.deletedAt).limit(1);
 
       if (existing.length > 0) {
+        if (existing[0].deletedAt) {
+          return NextResponse.json({ error: 'Este registo já não está disponível. Contacta a organização.' }, { status: 409 });
+        }
         if (hasGuestInvitation(event.id, existing[0].id)) {
           return NextResponse.json({ error: 'Já tens um convite pessoal. Abre o link que recebeste.' }, { status: 409 });
         }
@@ -247,7 +250,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const allEventGuests = await db.select({
         tableId: guests.tableId,
         seat: guests.seat,
-      }).from(guests).where(eq(guests.eventId, event.id));
+      }).from(guests).where(and(eq(guests.eventId, event.id), isNull(guests.deletedAt)));
 
       let assignedTableId = tables[0].id;
       let assignedSeat = 1;

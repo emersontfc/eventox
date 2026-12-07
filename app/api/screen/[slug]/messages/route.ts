@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db';
 import { events, screenMessages, guests, screenSettings } from '@/db/schema';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, isNull } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 
@@ -188,7 +188,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const [guest] = await db
         .select()
         .from(guests)
-        .where(and(eq(guests.id, body.guestId), eq(guests.eventId, eventId)))
+        .where(and(eq(guests.id, body.guestId), eq(guests.eventId, eventId), isNull(guests.deletedAt)))
         .limit(1);
 
       if (!guest) {

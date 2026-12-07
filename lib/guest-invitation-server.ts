@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, ne, or, isNull } from 'drizzle-orm';
 import { getDb } from '../db';
 import { events, guestInvitations, guests, guestTables, menuItems } from '../db/schema';
 import { invitationDates, type GuestInvitationData } from './guest-invitation';
@@ -37,18 +37,20 @@ export async function readGuestInvitation(token: string): Promise<GuestInvitatio
     db.select({ id: guests.id, name: guests.name, status: guests.status, seat: guests.seat, tableName: guestTables.name, tableNumber: guestTables.id })
       .from(guests)
       .leftJoin(guestTables, and(eq(guestTables.id, guests.tableId), eq(guestTables.eventId, invite.eventId)))
-      .where(and(eq(guests.eventId, invite.eventId), inArray(guests.id, ids))).all();
-  if (found.length !== ids.length) return null;
+      .where(and(eq(guests.eventId, invite.eventId), isNull(guests.deletedAt), inArray(guests.id, ids))).all();
+  if (!found.length) return null;
   const dates = invitationDates(event.eventDate);
-  const members = ids.map(id => {
-    const member = found.find(row => row.id === id)!;
-    return {
+  const members = ids.flatMap((id, index) => {
+    const member = found.find(row => row.id === id);
+    if (!member) return [];
+    return [{
+      index,
       name: member.name,
       status: member.status,
       seat: dates.dayOpen && member.status === 'presente' && member.tableName && member.tableNumber
         ? { tableName: member.tableName, tableNumber: member.tableNumber, number: member.seat }
         : null,
-    };
+    }];
   });
 
   const program = dates.dayOpen ? (await readProgram(invite.eventId, event.slug)).published : [];
@@ -73,7 +75,7 @@ export function updateInvitationResponse(token: string, memberIndex: number, sta
     const guestId = memberIndex === 0 ? invite.guestId : invite.companionId;
     if (!guestId) return false;
     return Boolean(db.update(guests).set({ status }).where(and(
-      eq(guests.id, guestId), eq(guests.eventId, invite.eventId), ne(guests.status, 'presente'),
+      eq(guests.id, guestId), eq(guests.eventId, invite.eventId), isNull(guests.deletedAt), ne(guests.status, 'presente'),
     )).returning({ id: guests.id }).get());
   }, { behavior: 'immediate' });
 }

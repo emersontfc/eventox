@@ -5,7 +5,7 @@ import { getEventMembershipContext } from '../../../lib/auth';
 import { hasPermission } from '../../../lib/permissions';
 import { getDb } from '../../../db';
 import { menuItems, orders, playlist, guestTables, guests } from '../../../db/schema';
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, eq, gte, sql, isNull } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 const fail = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
@@ -40,7 +40,7 @@ export async function GET(req: Request) {
         tableId: guests.tableId,
         seat: guests.seat,
         status: guests.status,
-      }).from(guests).where(eq(guests.eventId, eventId)) : [],
+      }).from(guests).where(and(eq(guests.eventId, eventId), isNull(guests.deletedAt))) : [],
     ]);
     return NextResponse.json({ items, orders: requests, songs, guests: guestList, menuSections: hospitality ? readMenuSections(eventId, db) : [] });
   } catch {
@@ -166,33 +166,41 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, count: galaDefaults.length });
     } else if (action === 'order-create') {
       const tableId = idOf(body.tableId), itemId = idOf(body.itemId), quantity = idOf(body.quantity);
-      let guestId = idOf(body.guestId);
-      let guestName = clean(body.guestName, 120);
-
+      const guestId = idOf(body.guestId);
+      const suppliedName = clean(body.guestName, 120);
       if (!validId(tableId) || !validId(itemId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) return fail('Mesa, produto ou quantidade inválidos.');
-      const [table] = await db.select({ id: guestTables.id }).from(guestTables).where(and(eq(guestTables.id, tableId), eq(guestTables.eventId, eventId)));
-      if (!table) return fail('Mesa inexistente neste evento.');
 
-      if (validId(guestId)) {
-        const [g] = await db.select({ name: guests.name }).from(guests).where(and(eq(guests.id, guestId), eq(guests.eventId, eventId)));
-        if (g?.name) {
-          guestName = g.name;
+      const error = db.transaction((tx: typeof db) => {
+        const table = tx.select({ id: guestTables.id }).from(guestTables)
+          .where(and(eq(guestTables.id, tableId), eq(guestTables.eventId, eventId))).get();
+        if (!table) return { message: 'Mesa inexistente neste evento.', status: 400 };
+
+        let guestName = suppliedName;
+        if (validId(guestId)) {
+          const guest = tx.select({ name: guests.name }).from(guests)
+            .where(and(eq(guests.id, guestId), eq(guests.eventId, eventId), isNull(guests.deletedAt))).get();
+          if (!guest) return { message: 'Convidado indisponível para este pedido.', status: 409 };
+          guestName = guest.name;
         }
-      }
 
-      const update = await db.update(menuItems).set({ stock: sql`${menuItems.stock} - ${quantity}` }).where(and(eq(menuItems.id, itemId), eq(menuItems.eventId, eventId), eq(menuItems.available, true), gte(menuItems.stock, quantity))).returning({ id: menuItems.id });
-      if (!update.length) return fail('Stock insuficiente ou produto indisponível.');
-      await db.insert(orders).values({
-        eventId,
-        tableId,
-        guestId: validId(guestId) ? guestId : null,
-        guestName: guestName || '',
-        itemId,
-        quantity,
-        status: 'pendente',
-        note: clean(body.note, 300),
-        createdAt: new Date().toISOString()
-      });
+        const update = tx.update(menuItems).set({ stock: sql`${menuItems.stock} - ${quantity}` })
+          .where(and(eq(menuItems.id, itemId), eq(menuItems.eventId, eventId), eq(menuItems.available, true), gte(menuItems.stock, quantity)))
+          .returning({ id: menuItems.id }).get();
+        if (!update) return { message: 'Stock insuficiente ou produto indisponível.', status: 400 };
+        tx.insert(orders).values({
+          eventId,
+          tableId,
+          guestId: validId(guestId) ? guestId : null,
+          guestName,
+          itemId,
+          quantity,
+          status: 'pendente',
+          note: clean(body.note, 300),
+          createdAt: new Date().toISOString(),
+        }).run();
+        return null;
+      }, { behavior: 'immediate' });
+      if (error) return fail(error.message, error.status);
     } else if (action === 'order-status') {
       const id = idOf(body.id), status = clean(body.status, 20);
       if (!validId(id) || !['pendente', 'preparacao', 'entregue', 'cancelado'].includes(status)) return fail('Estado inválido.');

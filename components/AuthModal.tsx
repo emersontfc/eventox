@@ -47,6 +47,7 @@ export default function AuthModal({
   const [description, setDescription] = useState('');
   const [registerLoading, setRegisterLoading] = useState(false);
   const [registerError, setRegisterError] = useState('');
+  const [creatorAccount, setCreatorAccount] = useState<'checking' | 'signed-in' | 'signed-out' | 'unavailable'>('checking');
 
   // Created success state
   const [createdEvent, setCreatedEvent] = useState<{
@@ -63,6 +64,20 @@ export default function AuthModal({
       setLoginSlug(currentSlug);
     }
   }, [defaultMode, currentSlug, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'register') return;
+    const controller = new AbortController();
+    setCreatorAccount('checking');
+    fetch('/api/auth/me', { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error('Conta indisponível');
+        const data = await response.json() as { authenticated: boolean };
+        if (!controller.signal.aborted) setCreatorAccount(data.authenticated ? 'signed-in' : 'signed-out');
+      })
+      .catch(() => { if (!controller.signal.aborted) setCreatorAccount('unavailable'); });
+    return () => controller.abort();
+  }, [isOpen, tab]);
 
   if (!isOpen) return null;
 
@@ -153,6 +168,7 @@ export default function AuthModal({
       });
 
       const data = await res.json() as { ok?: boolean; slug?: string; error?: string };
+      if (res.status === 401) setCreatorAccount('signed-out');
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Erro ao criar o evento.');
       }
@@ -331,7 +347,17 @@ export default function AuthModal({
               )}
 
               {/* TAB 2: REGISTER WIZARD */}
-              {tab === 'register' && (
+              {tab === 'register' && creatorAccount !== 'signed-in' && (
+                <div className="auth-form-body">
+                  {creatorAccount === 'checking' ? <p role="status">A verificar a tua conta…</p> : (
+                    <>
+                      <p>{creatorAccount === 'signed-out' ? 'Entra na tua conta para criar um evento.' : 'Não foi possível verificar a conta.'}</p>
+                      <a className="primary-action-btn" href="/conta">Entrar na minha conta</a>
+                    </>
+                  )}
+                </div>
+              )}
+              {tab === 'register' && creatorAccount === 'signed-in' && (
                 <form onSubmit={handleRegister} className="auth-form-body">
                   {/* Step Indicators */}
                   <div className="wizard-progress-bar">

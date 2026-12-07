@@ -14,6 +14,7 @@ export type GuestInvitationData = {
   photoAlbumUrl: string | null;
   liveProgram: PublicLiveProgram | null;
   members: {
+    index: number;
     name: string;
     status: string;
     seat: { tableName: string; tableNumber: number; number: number } | null;

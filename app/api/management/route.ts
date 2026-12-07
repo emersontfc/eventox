@@ -1,16 +1,20 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../db';
 import { events, guestTables, guests, orders, settings, screenSettings } from '../../../db/schema';
-import { eq, and, ne, count, notLike, gt, sql } from 'drizzle-orm';
+import { eq, and, ne, count, notLike, gt, sql, isNull, isNotNull } from 'drizzle-orm';
 import { hasPermission } from '../../../lib/permissions';
 import { planGuestImport } from '../../../lib/guest-import';
-import { hashPasscode, getEventMembershipContext } from '../../../lib/auth';
+import { hashPasscode, getEventMembershipContext, type EventMembershipContext } from '../../../lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 function getSlug(request: Request) {
   const url = new URL(request.url);
   return (url.searchParams.get('slug') || request.headers.get('x-event-slug') || 'emerson').toLowerCase().trim();
+}
+
+function canDeleteGuests(access: EventMembershipContext) {
+  return !access.authenticatedByPasscode && access.event.ownerId === access.user.id;
 }
 
 async function recordArrivalForScreen(db: ReturnType<typeof getDb>, eventId: number, guestId: number) {
@@ -49,10 +53,13 @@ export async function GET(request: Request) {
     const db = getDb();
     const event = access.event;
     const eventId = event.id;
-    const [tables, people, prefs, orderSummary] = await Promise.all([
+    const [tables, people, deletedPeople, prefs, orderSummary] = await Promise.all([
       can('tables:view') || can('guests:view') || can('hospitality:view')
         ? db.select().from(guestTables).where(eq(guestTables.eventId, eventId)) : [],
-      can('guests:view') || can('hospitality:view') ? db.select().from(guests).where(eq(guests.eventId, eventId)) : [],
+      can('guests:view') || can('hospitality:view')
+        ? db.select().from(guests).where(and(eq(guests.eventId, eventId), isNull(guests.deletedAt))) : [],
+      can('guests:view')
+        ? db.select().from(guests).where(and(eq(guests.eventId, eventId), isNotNull(guests.deletedAt))) : [],
       can('event:manage') ? db.select().from(settings).where(notLike(settings.key, 'event-program:%')) : [],
       can('hospitality:view') ? db.select({ total: count() }).from(orders)
         .where(and(eq(orders.eventId, eventId), eq(orders.status, 'pendente'))) : [],
@@ -73,6 +80,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       tables,
       guests: people,
+      deletedGuests: deletedPeople,
+      canDeleteGuests: canDeleteGuests(access),
       pendingOrders: orderSummary[0]?.total ?? 0,
       settings: settingsObj,
       event: event ? {
@@ -104,7 +113,6 @@ export async function POST(request: Request) {
       'guest-import': 'guests:create',
       'guest-save': Number(body.id) > 0 ? 'guests:edit' : 'guests:create',
       'guest-move': 'guests:edit',
-      'guest-delete': 'guests:delete',
       'guest-status': body.status === 'presente' ? 'guests:checkin' : 'guests:rsvp',
       'table-save': Number(body.id) > 0 ? 'tables:edit' : 'tables:create',
       'table-create': 'tables:create',
@@ -113,10 +121,14 @@ export async function POST(request: Request) {
       settings: 'event:manage',
     };
     const permission = Object.hasOwn(permissions, action) ? permissions[action] : undefined;
-    if (!permission) return NextResponse.json({ error: 'Ação desconhecida.' }, { status: 400 });
+    const deletionAction = ['guest-delete', 'guest-delete-permanently', 'guest-restore'].includes(action);
+    if (!permission && !deletionAction) return NextResponse.json({ error: 'Ação desconhecida.' }, { status: 400 });
     const access = await getEventMembershipContext(slug);
-    if (!access || !hasPermission(access.role, access.permissions, permission)) {
+    if (!access || (permission && !hasPermission(access.role, access.permissions, permission))) {
       return NextResponse.json({ error: 'Sem permissão para esta ação.' }, { status: 403 });
+    }
+    if (deletionAction && !canDeleteGuests(access)) {
+      return NextResponse.json({ error: 'Só a conta que criou o evento pode eliminar ou restaurar convidados.' }, { status: 403 });
     }
     const db = getDb();
     const event = access.event;
@@ -126,7 +138,7 @@ export async function POST(request: Request) {
       if (typeof body.text !== 'string' || body.text.length > 1000000) throw new Error('Lista inválida ou demasiado grande.');
       const [tables, existing] = await Promise.all([
         db.select().from(guestTables).where(eq(guestTables.eventId, eventId)),
-        db.select().from(guests).where(eq(guests.eventId, eventId)),
+        db.select().from(guests).where(and(eq(guests.eventId, eventId), isNull(guests.deletedAt))),
       ]);
       const plan = planGuestImport(body.text, tables, existing, body.skipDuplicates !== false);
       if (plan.errors.length) throw new Error(plan.errors.slice(0, 5).join(' '));
@@ -167,13 +179,16 @@ export async function POST(request: Request) {
         notes: String(body.notes || '').slice(0, 500),
       };
 
-      const occupied = await db.select().from(guests).where(and(eq(guests.eventId, eventId), eq(guests.tableId, tableId), eq(guests.seat, seat))).limit(1);
+      const occupied = await db.select().from(guests).where(and(eq(guests.eventId, eventId), eq(guests.tableId, tableId), eq(guests.seat, seat), isNull(guests.deletedAt))).limit(1);
       if (occupied.length && occupied[0].id !== id) throw new Error('Este lugar já está ocupado.');
 
       if (id) {
-        const existing = await db.select().from(guests).where(and(eq(guests.id, id), eq(guests.eventId, eventId))).limit(1);
+        const existing = await db.select().from(guests).where(and(eq(guests.id, id), eq(guests.eventId, eventId), isNull(guests.deletedAt))).limit(1);
         if (!existing.length) throw new Error('Convidado não encontrado.');
-        await db.update(guests).set(record).where(eq(guests.id, id));
+        const [updated] = await db.update(guests).set(record)
+          .where(and(eq(guests.id, id), eq(guests.eventId, eventId), isNull(guests.deletedAt)))
+          .returning({ id: guests.id });
+        if (!updated) throw new Error('Convidado não encontrado.');
         if (status === 'presente' && existing[0].status !== 'presente') {
           await recordArrivalForScreen(db, eventId, id);
         }
@@ -194,11 +209,11 @@ export async function POST(request: Request) {
 
       db.transaction((tx: typeof db) => {
         const source = tx.select().from(guests)
-          .where(and(eq(guests.id, id), eq(guests.eventId, eventId))).get();
+          .where(and(eq(guests.id, id), eq(guests.eventId, eventId), isNull(guests.deletedAt))).get();
         const table = tx.select().from(guestTables)
           .where(and(eq(guestTables.id, tableId), eq(guestTables.eventId, eventId))).get();
         const occupant = tx.select().from(guests)
-          .where(and(eq(guests.eventId, eventId), eq(guests.tableId, tableId), eq(guests.seat, seat))).get();
+          .where(and(eq(guests.eventId, eventId), eq(guests.tableId, tableId), eq(guests.seat, seat), isNull(guests.deletedAt))).get();
         if (!source || source.tableId !== fromTableId || source.seat !== fromSeat ||
             !table || seat > table.capacity || (occupant?.id ?? null) !== targetId) {
           throw new Error('Os lugares mudaram desde a seleção. Escolhe novamente.');
@@ -227,7 +242,7 @@ export async function POST(request: Request) {
         throw new Error('Convidado ou estado inválido.');
       }
       const [updated] = await db.update(guests).set({ status })
-        .where(and(eq(guests.id, id), eq(guests.eventId, eventId), ne(guests.status, 'presente')))
+        .where(and(eq(guests.id, id), eq(guests.eventId, eventId), isNull(guests.deletedAt), ne(guests.status, 'presente')))
         .returning({ id: guests.id });
       if (!updated) {
         return NextResponse.json({ error: 'A entrada já foi registada ou o convidado deixou de estar disponível.' }, { status: 409 });
@@ -235,10 +250,47 @@ export async function POST(request: Request) {
       if (status === 'presente') {
         await recordArrivalForScreen(db, eventId, updated.id);
       }
-    } else if (action === 'guest-delete') {
+    } else if (deletionAction) {
       const id = Number(body.id);
-      if (!Number.isInteger(id) || id < 1) throw new Error('Convidado inválido.');
-      await db.delete(guests).where(and(eq(guests.id, id), eq(guests.eventId, eventId)));
+      if (!Number.isSafeInteger(id) || id < 1) throw new Error('Convidado inválido.');
+      const deletedAt = body.deletedAt;
+      if (action !== 'guest-delete' && (typeof deletedAt !== 'string' || !deletedAt)) {
+        throw new Error('Atualiza a lista e seleciona um convidado eliminado.');
+      }
+
+      const changed = db.transaction((tx: typeof db) => {
+        const target = and(eq(guests.id, id), eq(guests.eventId, eventId),
+          action === 'guest-delete' ? isNull(guests.deletedAt) : eq(guests.deletedAt, String(deletedAt)));
+        const guest = tx.select().from(guests).where(target).get();
+        if (!guest) return false;
+
+        if (action === 'guest-delete') {
+          tx.update(guests).set({ deletedAt: new Date().toISOString() }).where(target).run();
+        } else if (action === 'guest-restore') {
+          const tableId = Number(body.tableId), seat = Number(body.seat);
+          const table = tx.select().from(guestTables)
+            .where(and(eq(guestTables.id, tableId), eq(guestTables.eventId, eventId))).get();
+          if (!table || !Number.isSafeInteger(seat) || seat < 1 || seat > table.capacity) {
+            throw new Error('Seleciona uma mesa e um lugar válidos para restaurar o convidado.');
+          }
+          tx.update(guests).set({ deletedAt: null, tableId, seat }).where(target).run();
+        } else {
+          tx.update(orders).set({
+            guestId: null,
+            guestName: sql`coalesce(nullif(${orders.guestName}, ''), ${guest.name})`,
+          }).where(eq(orders.guestId, id)).run();
+          tx.delete(guests).where(target).run();
+        }
+
+        tx.update(screenSettings).set({
+          version: sql`coalesce(${screenSettings.version}, 0) + 1`,
+          updatedAt: new Date().toISOString(),
+        }).where(eq(screenSettings.eventId, eventId)).run();
+        return true;
+      }, { behavior: 'immediate' });
+      if (!changed) {
+        return NextResponse.json({ error: 'O convidado mudou de estado. Atualiza a lista e tenta novamente.' }, { status: 409 });
+      }
     } else if (action === 'table-save' || action === 'table-create' || action === 'table-rename') {
       const id = Number(body.id || 0);
       const name = String(body.name || '').trim().slice(0, 90);
@@ -259,7 +311,7 @@ export async function POST(request: Request) {
         if (!table) throw new Error('Mesa não encontrada.');
         if (capacity !== undefined) {
           const outside = tx.select({ id: guests.id }).from(guests)
-            .where(and(eq(guests.eventId, eventId), eq(guests.tableId, id), gt(guests.seat, capacity))).get();
+            .where(and(eq(guests.eventId, eventId), eq(guests.tableId, id), isNull(guests.deletedAt), gt(guests.seat, capacity))).get();
           if (outside) throw new Error('Move os convidados dos lugares que ficariam fora da nova capacidade.');
         }
         tx.update(guestTables).set({ name, ...(capacity !== undefined ? { capacity } : {}) })
@@ -268,11 +320,17 @@ export async function POST(request: Request) {
     } else if (action === 'table-delete') {
       const id = Number(body.id);
       if (!Number.isInteger(id) || id < 1) throw new Error('Mesa inválida.');
-      const seatedGuests = await db.select().from(guests).where(and(eq(guests.tableId, id), eq(guests.eventId, eventId)));
-      if (seatedGuests.length > 0) {
-        throw new Error(`Não podes eliminar uma mesa que possui ${seatedGuests.length} convidado(s) atribuído(s). Move ou remove os convidados primeiro.`);
-      }
-      await db.delete(guestTables).where(and(eq(guestTables.id, id), eq(guestTables.eventId, eventId)));
+      db.transaction((tx: typeof db) => {
+        const seatedGuests = tx.select({ deletedAt: guests.deletedAt }).from(guests)
+          .where(and(eq(guests.tableId, id), eq(guests.eventId, eventId))).all();
+        if (seatedGuests.some((guest: { deletedAt: string | null }) => guest.deletedAt === null)) {
+          throw new Error('Move os convidados que estão nesta mesa antes de a eliminar.');
+        }
+        if (seatedGuests.length > 0) {
+          throw new Error('Há convidados eliminados ligados a esta mesa. Restaura-os noutra mesa ou elimina-os definitivamente primeiro.');
+        }
+        tx.delete(guestTables).where(and(eq(guestTables.id, id), eq(guestTables.eventId, eventId))).run();
+      }, { behavior: 'immediate' });
     } else if (action === 'settings') {
       const eventDate = String(body.eventDate || '');
       const eventName = String(body.eventName || '').trim().slice(0, 100);
