@@ -1,3 +1,4 @@
+import type { RundownAssets, RundownCue } from './studio-rundown';
 import type { ProgramItem } from './event-program';
 
 export type PublicLiveProgram = {
@@ -12,4 +13,11 @@ export type OperatorLiveProgram = PublicLiveProgram & {
   currentIndex: number | null;
   needsSelection: boolean;
   revision: string;
+  cues: (RundownCue | null)[];
+};
+
+export type LiveProgramPanelState = OperatorLiveProgram & {
+  canProject: boolean;
+  canLaunchPolls: boolean;
+  assets: RundownAssets;
 };

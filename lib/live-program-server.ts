@@ -5,17 +5,38 @@ import { getDb } from '../db';
 import { screenSettings, settings } from '../db/schema';
 import type { ProgramItem } from './event-program';
 import { readProgram } from './event-program-server';
-import type { OperatorLiveProgram, PublicLiveProgram } from './live-program';
+import { rundownPolls, takeRundownPoll } from './live-voting-server';
+import { launchStudioSlides, rundownSlides } from './studio-slides-server';
+import { publishScreenScene } from './screen-scene-server';
+import { rundownMomentKeys, type RundownCue } from './studio-rundown';
+import type { LiveProgramPanelState, OperatorLiveProgram, PublicLiveProgram } from './live-program';
 
 type StoredProgram =
   | { status: 'ready' | 'complete'; version: number }
   | { status: 'live'; version: number; moment: ProgramItem; index: number; startedAt: string };
 
 type Action =
-  | { type: 'select'; index: number }
+  | { type: 'select' | 'take'; index: number }
+  | { type: 'bind'; index: number; cue: RundownCue | null }
   | { type: 'advance' | 'complete' | 'reset' };
 
 const liveProgramKey = (eventId: number) => `event-program:live:${eventId}`;
+
+type Db = ReturnType<typeof getDb>;
+type CueBindings = Record<string, RundownCue>;
+export type RundownPermissions = { canProject: boolean; canLaunchPolls: boolean };
+
+const cueKey = (eventId: number) => `event-program:cues:${eventId}`;
+
+function readBindings(db: Db, eventId: number): CueBindings {
+  const row = db.select({ value: settings.value }).from(settings).where(eq(settings.key, cueKey(eventId))).get();
+  return row ? JSON.parse(row.value) as CueBindings : {};
+}
+
+function writeSetting(db: Db, key: string, data: unknown) {
+  const value = JSON.stringify(data);
+  db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+}
 
 function readStoredProgram(db: ReturnType<typeof getDb>, eventId: number): StoredProgram {
   const row = db.select({ value: settings.value }).from(settings)
@@ -44,14 +65,16 @@ function publicState(state: StoredProgram, items: ProgramItem[], currentIndex: n
   };
 }
 
-function toOperatorState(state: StoredProgram, items: ProgramItem[]): OperatorLiveProgram {
+function toOperatorState(state: StoredProgram, items: ProgramItem[], bindings: CueBindings): OperatorLiveProgram {
   const currentIndex = state.status === 'live' ? findCurrentIndex(state, items) : null;
-  const revision = createHash('sha256').update(JSON.stringify([state.version, items])).digest('hex');
+  const cues = rundownMomentKeys(items).map(key => bindings[key] ?? null);
+  const revision = createHash('sha256').update(JSON.stringify([state.version, items, cues])).digest('hex');
   return {
     ...publicState(state, items, currentIndex),
     currentIndex,
     needsSelection: state.status === 'live' && currentIndex === null,
     revision,
+    cues,
     program: items,
   };
 }
@@ -62,43 +85,87 @@ export function readLiveProgram(eventId: number, published: ProgramItem[]): Publ
   return publicState(state, published, currentIndex);
 }
 
-export function readOperatorLiveProgram(eventId: number, slug: string): OperatorLiveProgram {
-  const db = getDb();
-  return toOperatorState(readStoredProgram(db, eventId), readProgram(eventId, slug, db).published);
+function panelState(db: Db, eventId: number, permissions: RundownPermissions, state: OperatorLiveProgram): LiveProgramPanelState {
+  return {
+    ...state, ...permissions,
+    assets: {
+      slides: permissions.canProject ? rundownSlides(db, eventId) : { count: 0, ready: false, first: null },
+      polls: permissions.canLaunchPolls ? rundownPolls(db, eventId) : [],
+    },
+  };
 }
 
-export function updateLiveProgram(eventId: number, slug: string, revision: string, action: Action) {
-  return getDb().transaction((tx: ReturnType<typeof getDb>) => {
+export function readOperatorLiveProgram(eventId: number, slug: string, permissions: RundownPermissions): LiveProgramPanelState {
+  const db = getDb();
+  const state = toOperatorState(readStoredProgram(db, eventId), readProgram(eventId, slug, db).published, readBindings(db, eventId));
+  return panelState(db, eventId, permissions, state);
+}
+
+type ProgramResult = { state: LiveProgramPanelState; error?: string; status?: number };
+
+export function updateLiveProgram(eventId: number, slug: string, revision: string, action: Action, permissions: RundownPermissions) {
+  return getDb().transaction((tx: Db): ProgramResult => {
     const state = readStoredProgram(tx, eventId);
     const items = readProgram(eventId, slug, tx).published;
-    const current = toOperatorState(state, items);
-    if (current.revision !== revision) {
-      return { state: current, error: 'O programa mudou. Confere os momentos e tenta novamente.' };
+    const bindings = readBindings(tx, eventId);
+    const current = toOperatorState(state, items, bindings);
+    const result = (error?: string, status = 409): ProgramResult => ({ state: panelState(tx, eventId, permissions, current), error, status });
+    if (current.revision !== revision) return result('O programa mudou. Confere os momentos e tenta novamente.');
+
+    if (action.type === 'take' || action.type === 'bind') {
+      if (!permissions.canProject) return result('Acesso reservado ao operador audiovisual.', 403);
+      if (!items[action.index]) return result('Seleciona um momento do programa publicado.');
+      const cue = action.type === 'bind' ? action.cue : current.cues[action.index];
+      if (cue?.kind === 'poll' && !permissions.canLaunchPolls) return result('Sem permissão para gerir votações.', 403);
     }
 
-    const now = new Date().toISOString();
+    if (action.type === 'bind') {
+      const configured = action.cue;
+      if (configured?.kind === 'poll' && !rundownPolls(tx, eventId).some(poll => poll.id === configured.id)) {
+        return result('A votação selecionada já não existe.');
+      }
+      const keys = rundownMomentKeys(items);
+      const nextBindings = Object.fromEntries(keys.flatMap((key, index) => {
+        const cue = index === action.index ? action.cue : current.cues[index];
+        return cue ? [[key, cue]] : [];
+      }));
+      writeSetting(tx, cueKey(eventId), nextBindings);
+      return { state: panelState(tx, eventId, permissions, toOperatorState(state, items, nextBindings)) };
+    }
+
+    const time = Date.now();
+    const now = new Date(time).toISOString();
     const version = state.version + 1;
     let updated: StoredProgram;
+    let published = false;
 
     if (action.type === 'reset') {
       updated = { status: 'ready', version };
     } else if (action.type === 'complete') {
       updated = { status: 'complete', version };
     } else {
-      const index = action.type === 'select' ? action.index :
+      const index = 'index' in action ? action.index :
         current.status === 'ready' ? 0 : current.currentIndex === null ? -1 : current.currentIndex + 1;
       const moment = items[index];
-      if (!moment) return { state: current, error: 'Seleciona um momento do programa publicado.' };
-      if (current.currentIndex === index) return { state: current };
+      if (!moment) return result('Seleciona um momento do programa publicado.');
+      if (action.type === 'take') {
+        const cue = current.cues[index];
+        if (cue?.kind === 'scene') publishScreenScene(tx, eventId, cue.scene, now, true);
+        if (cue?.kind === 'slides') launchStudioSlides(tx, eventId, cue.auto, time);
+        if (cue?.kind === 'poll') takeRundownPoll(tx, eventId, cue.id);
+        published = !!cue;
+      } else if (current.currentIndex === index) {
+        return result();
+      }
       updated = { status: 'live', version, index, moment, startedAt: now };
     }
 
-    const key = liveProgramKey(eventId);
-    const value = JSON.stringify(updated);
-    tx.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
-    tx.update(screenSettings)
-      .set({ version: sql`coalesce(${screenSettings.version}, 0) + 1`, updatedAt: now })
-      .where(eq(screenSettings.eventId, eventId)).run();
-    return { state: toOperatorState(updated, items) };
-  }, { behavior: 'immediate' }) as { state: OperatorLiveProgram; error?: string };
+    writeSetting(tx, liveProgramKey(eventId), updated);
+    if (!published) {
+      tx.update(screenSettings)
+        .set({ version: sql`coalesce(${screenSettings.version}, 0) + 1`, updatedAt: now })
+        .where(eq(screenSettings.eventId, eventId)).run();
+    }
+    return { state: panelState(tx, eventId, permissions, toOperatorState(updated, items, bindings)) };
+  }, { behavior: 'immediate' }) as ProgramResult;
 }

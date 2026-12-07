@@ -249,19 +249,47 @@ export function updateLivePoll(eventId: number, id: number, title: string, label
   }, { behavior: 'immediate' });
 }
 
+function openDraftPoll(db: ReturnType<typeof getDb>, eventId: number, id: number) {
+  if (activePoll(db, eventId)?.status === 'open') {
+    throw new PollError(409, 'Encerra a votação atual antes de abrir outra.');
+  }
+  db.update(polls).set({ active: false }).where(and(eq(polls.eventId, eventId), eq(polls.active, true))).run();
+  db.update(polls).set({ status: 'open', active: true }).where(eq(polls.id, id)).run();
+}
+
+function projectPoll(db: ReturnType<typeof getDb>, eventId: number, id: number) {
+  const value = String(id);
+  db.insert(settings).values({ key: projectedPollKey(eventId), value })
+    .onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+  clearActiveProjection(db, eventId);
+  bumpScreen(db, eventId, 'poll');
+}
+
+export function rundownPolls(db: ReturnType<typeof getDb>, eventId: number) {
+  const rows: PollRow[] = db.select().from(polls).where(eq(polls.eventId, eventId)).orderBy(desc(polls.id)).all();
+  return rows.map(row => ({
+    id: row.id, title: row.title, status: row.status,
+    options: optionsFor(db, row.id).map(option => option.label),
+  }));
+}
+
+export function takeRundownPoll(db: ReturnType<typeof getDb>, eventId: number, id: number) {
+  const poll = eventPoll(db, eventId, id);
+  if (!poll) throw new PollError(404, 'A votação associada já não existe.');
+  if (poll.status === 'draft') openDraftPoll(db, eventId, id);
+  projectPoll(db, eventId, id);
+}
+
 export function manageLivePoll(eventId: number, id: number, command: PollCommand) {
   const db = getDb();
   db.transaction(() => {
     const row = eventPoll(db, eventId, id);
     if (!row) throw new PollError(404, 'Votação não encontrada.');
-    const current = activePoll(db, eventId);
 
     switch (command) {
       case 'open':
         if (row.status !== 'draft') throw new PollError(409, 'Só podes abrir uma votação em rascunho.');
-        if (current?.status === 'open') throw new PollError(409, 'Encerra a votação atual antes de abrir outra.');
-        db.update(polls).set({ active: false }).where(and(eq(polls.eventId, eventId), eq(polls.active, true))).run();
-        db.update(polls).set({ status: 'open', active: true }).where(eq(polls.id, id)).run();
+        openDraftPoll(db, eventId, id);
         break;
       case 'close':
         if (!row.active || row.status !== 'open') throw new PollError(409, 'A votação já não está aberta.');
@@ -271,14 +299,9 @@ export function manageLivePoll(eventId: number, id: number, command: PollCommand
         if (!row.active || row.status !== 'closed') throw new PollError(409, 'Encerra a votação ativa antes de publicar os resultados.');
         db.update(polls).set({ status: 'revealed' }).where(eq(polls.id, id)).run();
         break;
-      case 'project': {
-        const value = String(id);
-        db.insert(settings).values({ key: projectedPollKey(eventId), value })
-          .onConflictDoUpdate({ target: settings.key, set: { value } }).run();
-        clearActiveProjection(db, eventId);
-        bumpScreen(db, eventId, 'poll');
+      case 'project':
+        projectPoll(db, eventId, id);
         return;
-      }
       case 'delete': {
         const onAir = screenPoll(db, eventId)?.id === id && !!db.select({ scene: screenSettings.activeSceneId })
           .from(screenSettings)

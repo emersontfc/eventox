@@ -8,7 +8,8 @@ import {
 import { eq, and, desc, asc, ne, sql, inArray } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
 import { readProgram } from '@/lib/event-program-server';
-import { clearActiveProjection, readActiveProjection } from '@/lib/projection-server';
+import { publishScreenScene } from '@/lib/screen-scene-server';
+import { readActiveProjection } from '@/lib/projection-server';
 import { getScreenLivePoll } from '@/lib/live-voting-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
@@ -406,22 +407,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
             .where(eq(screenSettings.eventId, eventId)).get()?.id
           : requestedScene;
         if (!targetScene) return null;
-        const scene = {
-          activeSceneId: targetScene,
-          ...(publishStaged ? { stagedSceneId: null } : {}),
-          sceneStartedAt: now,
-          isPaused: false,
-          stageStatus: 'no_ar',
-          updatedAt: now,
-        };
-        const result = tx.insert(screenSettings).values({ eventId, ...scene })
-          .onConflictDoUpdate({
-            target: screenSettings.eventId,
-            set: { ...scene, version: sql`${screenSettings.version} + 1` },
-          })
-          .returning({ activeSceneId: screenSettings.activeSceneId, version: screenSettings.version }).get();
-        if (result) clearActiveProjection(tx, eventId);
-        return result;
+        return publishScreenScene(tx, eventId, targetScene, now, publishStaged);
       }, { behavior: 'immediate' });
 
       if (!updated) return NextResponse.json({ error: 'Prepara uma cena antes de a enviar.' }, { status: 409 });

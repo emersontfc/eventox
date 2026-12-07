@@ -924,7 +924,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         {([
           { id: 'monitor', label: 'Avisos & Som', icon: Monitor },
           { id: 'projection', label: 'Projeção', icon: Eye },
-          { id: 'program', label: 'Programa', icon: CalendarDays },
+          { id: 'program', label: 'Roteiro de palco', icon: CalendarDays },
           { id: 'slides', label: 'Slides', icon: Film },
           { id: 'polls', label: 'Votações', icon: BarChart3 },
           { id: 'games', label: 'Quiz Live', icon: Trophy, count: activeSession ? 'Ativo' : '' },

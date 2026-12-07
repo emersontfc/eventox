@@ -102,31 +102,48 @@ function cutTo(db: Db, eventId: number, sceneId: string, now: number) {
   }).run();
 }
 
+function hasCompleteSlides(draft: SlideDraft) {
+  return draft.slides.length > 0 && draft.slides.every(slide => slide.title || slide.caption || slide.photos.length);
+}
+
+export function rundownSlides(db: Db, eventId: number) {
+  const draft = readDraft(db, eventId);
+  return { count: draft.slides.length, ready: hasCompleteSlides(draft), first: draft.slides[0] ?? null };
+}
+
+export function launchStudioSlides(db: Db, eventId: number, auto: boolean, now: number, revision?: number) {
+  const draft = readDraft(db, eventId);
+  if (revision !== undefined && revision !== draft.revision) {
+    throw new SlideError('O rascunho mudou. Reabre a secção antes de projetar.', 409);
+  }
+  if (!hasCompleteSlides(draft)) throw new SlideError('Guarda conteúdo em todos os slides antes de projetar.');
+
+  const scene = activeScene(db, eventId);
+  const live = scene === 'slides' ? readValue<LiveSlides>(db, liveKey(eventId)) : null;
+  writeValue(db, liveKey(eventId), {
+    slides: draft.slides, index: 0, startedAt: now, auto,
+    returnScene: live?.returnScene ?? (scene === 'slides' ? 'welcome' : scene || 'welcome'),
+  } satisfies LiveSlides);
+  clearActiveProjection(db, eventId);
+  cutTo(db, eventId, 'slides', now);
+}
+
 export function updateSlideStudio(eventId: number, body: Record<string, unknown>) {
   const db = getDb();
   db.transaction(() => {
     const now = Date.now();
-    const draft = readDraft(db, eventId);
     if (body.action === 'save') {
+      const draft = readDraft(db, eventId);
       if (body.revision !== draft.revision) throw new SlideError('A sequência foi alterada noutro separador. Reabre a secção antes de editar.', 409);
       writeValue(db, draftKey(eventId), { revision: draft.revision + 1, slides: validSlides(db, eventId, body.slides) });
       return;
     }
-    const scene = activeScene(db, eventId);
-    const live = scene === 'slides' ? readValue<LiveSlides>(db, liveKey(eventId)) : null;
     if (body.action === 'launch') {
-      if (body.revision !== draft.revision) throw new SlideError('O rascunho mudou. Reabre a secção antes de projetar.', 409);
-      if (!draft.slides.length || draft.slides.some(slide => !slide.title && !slide.caption && !slide.photos.length)) {
-        throw new SlideError('Adiciona conteúdo a todos os slides antes de projetar.');
-      }
-      writeValue(db, liveKey(eventId), {
-        slides: draft.slides, index: 0, startedAt: now, auto: body.auto === true,
-        returnScene: live?.returnScene ?? (scene === 'slides' ? 'welcome' : scene || 'welcome'),
-      } satisfies LiveSlides);
-      clearActiveProjection(db, eventId);
-      cutTo(db, eventId, 'slides', now);
+      if (typeof body.revision !== 'number') throw new SlideError('Atualiza o rascunho antes de projetar.', 409);
+      launchStudioSlides(db, eventId, body.auto === true, now, body.revision);
       return;
     }
+    const live = activeScene(db, eventId) === 'slides' ? readValue<LiveSlides>(db, liveKey(eventId)) : null;
     if (!['previous', 'next', 'stop'].includes(String(body.action))) throw new SlideError('Ação inválida.');
     if (!live) throw new SlideError('Os slides já saíram do ar.', 409);
     if (body.action === 'stop') {

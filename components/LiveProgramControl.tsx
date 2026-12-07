@@ -2,13 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
-import type { OperatorLiveProgram } from '../lib/live-program';
+import type { LiveProgramPanelState } from '../lib/live-program';
+import { cueLabel, cueValue, rundownMomentKeys, rundownScenes } from '@/lib/studio-rundown';
+import { CinemaSlide } from './CinemaSlide';
 import LiveProgramHighlights from './LiveProgramHighlights';
 import styles from './live-program.module.css';
 
 export default function LiveProgramControl({ slug }: { slug: string }) {
   const endpoint = `/api/events/${encodeURIComponent(slug)}/live-program`;
-  const [state, setState] = useState<OperatorLiveProgram | null>(null);
+  const [state, setState] = useState<LiveProgramPanelState | null>(null);
+  const [preparedKey, setPreparedKey] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const reading = useRef<AbortController | null>(null);
@@ -21,7 +26,7 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
     try {
       const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error('Não foi possível carregar o programa ao vivo.');
-      const result = await response.json() as OperatorLiveProgram;
+      const result = await response.json() as LiveProgramPanelState;
       if (!controller.signal.aborted) setState(result);
       if (showError) setError('');
     } catch (failure) {
@@ -35,6 +40,8 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
 
   useEffect(() => {
     setState(null);
+    setPreparedKey(null);
+    setShowPreview(false);
     void refresh(true);
     const check = () => { if (document.visibilityState === 'visible') void refresh(); };
     const timer = window.setInterval(check, 6000);
@@ -47,25 +54,32 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
     };
   }, [refresh]);
 
-  async function apply(type: 'select' | 'advance' | 'complete' | 'reset', index?: number) {
+  async function apply(type: 'select' | 'take' | 'bind' | 'complete' | 'reset', index?: number, cue?: string) {
     if (!state || writing.current) return;
     writing.current = true;
     reading.current?.abort();
     reading.current = null;
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, index, revision: state.revision }),
+        body: JSON.stringify({ type, index, cue, revision: state.revision }),
       });
       if (!response.ok) {
-        const result = await response.json() as { state?: OperatorLiveProgram; error?: string };
+        const result = await response.json() as { state?: LiveProgramPanelState; error?: string };
         if (result.state) setState(result.state);
         throw new Error(result.error || 'Não foi possível atualizar o programa.');
       }
-      setState(await response.json() as OperatorLiveProgram);
+      setState(await response.json() as LiveProgramPanelState);
+      if (type === 'take' || type === 'select' || type === 'reset' || type === 'complete') {
+        setPreparedKey(null);
+        setShowPreview(false);
+      }
+      if (type === 'take') setNotice('Momento enviado para o ar.');
+      if (type === 'bind') setNotice('Ação guardada.');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Não foi possível atualizar o programa.');
     } finally {
@@ -74,15 +88,26 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
     }
   }
 
+  const keys = state ? rundownMomentKeys(state.program) : [];
+  const nextIndex = state?.currentIndex != null ? state.currentIndex + 1 : state?.status === 'ready' ? 0 : -1;
+  const chosenIndex = preparedKey === null ? -1 : keys.indexOf(preparedKey);
+  const preparedIndex = chosenIndex >= 0 ? chosenIndex : nextIndex;
+  const prepared = state?.program[preparedIndex];
+  const preparedCue = state?.cues[preparedIndex] ?? null;
+  const preparedPoll = preparedCue?.kind === 'poll' ? state?.assets.polls.find(poll => poll.id === preparedCue.id) : null;
+  const slidesReady = preparedCue?.kind !== 'slides' || !!state?.assets.slides.ready;
+  const cueReady = slidesReady && (preparedCue?.kind !== 'poll' || !!preparedPoll);
+
   return (
     <section className={styles.control} aria-labelledby="live-program-heading">
       <header className={styles.header}>
         <div>
-          <h2 id="live-program-heading"><CalendarDays size={21} aria-hidden="true" /> Programa ao vivo</h2>
-          <p>Atualiza o momento que os convidados veem como Agora.</p>
+          <h2 id="live-program-heading"><CalendarDays size={21} aria-hidden="true" /> Roteiro de palco</h2>
+          <p>Usa o programa publicado para preparar e lançar cada momento.</p>
         </div>
         <button type="button" className={styles.secondary} disabled={busy} onClick={() => void refresh(true)}>Atualizar</button>
       </header>
+      {notice && <p className={styles.notice} role="status">{notice}</p>}
       {error && <p className={styles.error} role="alert">{error}</p>}
       {!state && !error && <p role="status">A carregar o programa…</p>}
       {state && (
@@ -93,33 +118,94 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
             <p>Publica os momentos na secção Programa para os acompanhar durante a gala.</p>
           ) : (
             <>
+              {prepared && (
+                <section className={styles.prepared} aria-label="Momento preparado">
+                  <div>
+                    <span className={styles.badge}>Em preparação</span>
+                    <h3>{prepared.time} · {prepared.title}</h3>
+                    <p>{cueLabel(preparedCue, state.assets)}</p>
+                    {!slidesReady && <p>Guarda uma sequência completa na secção Slides.</p>}
+                    {preparedCue?.kind === 'poll' && !preparedPoll && <p>Associa outra votação a este momento.</p>}
+                    {preparedPoll?.status === 'draft' && <p>A votação será aberta ao enviar para o ar.</p>}
+                  </div>
+                  <div className={styles.actions}>
+                    {preparedCue && state.canProject && cueReady && (
+                      <button className={styles.secondary} type="button" aria-expanded={showPreview}
+                        onClick={() => setShowPreview(value => !value)}>
+                        {showPreview ? 'Fechar prévia' : 'Ver prévia'}
+                      </button>
+                    )}
+                    <button className={styles.primary} type="button"
+                      disabled={busy || (!!preparedCue && (!state.canProject || !cueReady))}
+                      onClick={() => void apply(preparedCue ? 'take' : 'select', preparedIndex)}>
+                      {preparedCue ? 'Enviar para o ar' : 'Definir como atual'}
+                    </button>
+                  </div>
+                  {showPreview && preparedCue?.kind === 'scene' && (
+                    <iframe className={styles.preview} title={`Prévia de ${cueLabel(preparedCue, state.assets)}`}
+                      src={`/${encodeURIComponent(slug)}/screen?preview=1&scene=${encodeURIComponent(preparedCue.scene)}`} />
+                  )}
+                  {showPreview && preparedCue?.kind === 'slides' && state.assets.slides.first && (
+                    <div className={styles.preview} aria-label="Prévia do primeiro slide">
+                      <CinemaSlide slug={slug} slide={state.assets.slides.first} />
+                    </div>
+                  )}
+                  {showPreview && preparedPoll && (
+                    <ol className={styles.pollPreview} aria-label="Opções da votação">
+                      {preparedPoll.options.map(option => <li key={option}>{option}</li>)}
+                    </ol>
+                  )}
+                </section>
+              )}
               <div className={styles.actions}>
-                {state.next && (
-                  <button type="button" className={styles.primary} disabled={busy} onClick={() => void apply('advance')}>
-                    {state.status === 'ready' ? 'Iniciar programa' : 'Avançar para o próximo'}
-                  </button>
-                )}
                 {state.status === 'live' && !state.next && !state.needsSelection && (
-                  <button type="button" className={styles.primary} disabled={busy} onClick={() => void apply('complete')}>Concluir programa</button>
+                  <button type="button" className={styles.secondary} disabled={busy} onClick={() => void apply('complete')}>Concluir programa</button>
                 )}
                 {state.status === 'complete' && (
                   <button type="button" className={styles.secondary} disabled={busy} onClick={() => void apply('reset')}>Voltar ao início</button>
                 )}
               </div>
               <ol className={styles.program}>
-                {state.program.map((item, index) => (
-                  <li key={index} className={index === state.currentIndex ? styles.selected : ''}>
-                    <time dateTime={item.time} title="Hora prevista">{item.time}</time>
-                    <div>
-                      <strong>{item.title}</strong>
-                      {item.description && <p>{item.description}</p>}
-                    </div>
-                    {index === state.currentIndex ? <span className={styles.badge}>Em curso</span> : (
+                {state.program.map((item, index) => {
+                  const cue = state.cues[index];
+                  const selected = index === preparedIndex;
+                  const unavailablePoll = cue?.kind === 'poll' && !state.assets.polls.some(poll => poll.id === cue.id);
+                  return (
+                    <li key={keys[index]} className={index === state.currentIndex ? styles.selected : ''}
+                      data-prepared={selected}>
+                      <time dateTime={item.time} title="Hora prevista">{item.time}</time>
+                      <div>
+                        <strong>{item.title}</strong>
+                        {index === state.currentIndex && <span className={styles.badge}>Em curso</span>}
+                        {state.canProject && (
+                          <label className={styles.cueSelect}>
+                            <span>Ação no ecrã</span>
+                            <select aria-label={`Ação no ecrã para ${item.title}`} value={cueValue(cue)}
+                              disabled={busy} onChange={event => void apply('bind', index, event.target.value)}>
+                              <option value="">Só atualizar o programa</option>
+                              <optgroup label="Cenas">
+                                {rundownScenes.map(scene => <option key={scene.id} value={`scene:${scene.id}`}>{scene.title}</option>)}
+                              </optgroup>
+                              <optgroup label="Slides">
+                                <option value="slides:auto">Slides · automático</option>
+                                <option value="slides:manual">Slides · manual</option>
+                              </optgroup>
+                              {(state.assets.polls.length > 0 || unavailablePoll) && (
+                                <optgroup label="Votações">
+                                  {unavailablePoll && <option value={cueValue(cue)}>Votação indisponível</option>}
+                                  {state.assets.polls.map(poll => <option key={poll.id} value={`poll:${poll.id}`}>{poll.title}</option>)}
+                                </optgroup>
+                              )}
+                            </select>
+                          </label>
+                        )}
+                      </div>
                       <button type="button" className={styles.secondary} disabled={busy}
-                        aria-label={`Definir como atual: ${item.title}`} onClick={() => void apply('select', index)}>Definir como atual</button>
-                    )}
-                  </li>
-                ))}
+                        aria-pressed={selected} aria-label={`Preparar ${item.title}`}
+                        onClick={() => { setPreparedKey(keys[index]); setShowPreview(false); }}>Preparar</button>
+                    </li>
+                  );
+                })}
               </ol>
             </>
           )}
