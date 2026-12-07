@@ -160,6 +160,8 @@ export default function UserDashboardPage() {
           {user && (
             <button
               onClick={() => setEditingProfile(!editingProfile)}
+              title="Definições de perfil"
+              aria-expanded={editingProfile}
               className="outline-pill"
               style={{ fontSize: '12px' }}
             >
@@ -224,11 +226,11 @@ export default function UserDashboardPage() {
                 <div className="auth-field-row">
                   <label className="auth-field">
                     <span>Palavra-passe Atual</span>
-                    <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+                    <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
                   </label>
                   <label className="auth-field">
                     <span>Nova Palavra-passe</span>
-                    <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Mínimo 6 caracteres..." />
+                    <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Mínimo 6 caracteres..." />
                   </label>
                 </div>
               </div>

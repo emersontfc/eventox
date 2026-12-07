@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentUser, hashPassword, verifyPassword, logAuditAction } from '../../../../lib/auth';
 import { getDb } from '../../../../db';
 import { users } from '../../../../db/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,16 +52,23 @@ export async function POST(request: Request) {
       if (!verifyPassword(body.currentPassword, fullUser.passwordHash)) {
         return NextResponse.json({ error: 'A palavra-passe atual está incorreta.' }, { status: 401 });
       }
-      if (body.newPassword.length < 6) {
+      const newPassword = body.newPassword.trim();
+      if (newPassword.length < 6) {
         return NextResponse.json(
           { error: 'A nova palavra-passe deve ter pelo menos 6 caracteres.' },
           { status: 400 }
         );
       }
-      updates.passwordHash = hashPassword(body.newPassword);
+      updates.passwordHash = hashPassword(newPassword);
     }
 
-    await db.update(users).set(updates).where(eq(users.id, user.id));
+    const [saved] = await db.update(users).set(updates).where(and(
+      eq(users.id, user.id),
+      updates.passwordHash ? eq(users.passwordHash, fullUser.passwordHash) : undefined,
+    )).returning({ id: users.id });
+    if (!saved) {
+      return NextResponse.json({ error: 'A conta foi alterada. Volta a introduzir a tua palavra-passe atual.' }, { status: 409 });
+    }
 
     await logAuditAction({
       userId: user.id,

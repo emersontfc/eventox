@@ -97,6 +97,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
   const [roles, setRoles] = useState<RoleDef[]>([]);
   const [isOwner, setIsOwner] = useState(false);
   const [canInvite, setCanInvite] = useState(false);
+  const [canCreateMember, setCanCreateMember] = useState(false);
   const [invitePermissions, setInvitePermissions] = useState<string[]>([]);
   const [editingAccess, setEditingAccess] = useState<{ member: Member; permissions: string[] } | null>(null);
   const [savingAccess, setSavingAccess] = useState(false);
@@ -105,8 +106,8 @@ export default function TeamManagement({ slug }: { slug: string }) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Invite modal state
-  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [collaboratorMode, setCollaboratorMode] = useState<'invite' | 'create' | null>(null);
+  const creatingAccount = collaboratorMode === 'create';
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('coorganizador');
   const [inviteError, setInviteError] = useState('');
@@ -129,6 +130,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
       setRoles(data.roles || []);
       setIsOwner(Boolean(data.isOwner));
       setCanInvite(Boolean(data.canInvite));
+      setCanCreateMember(Boolean(data.canCreateMember));
       setError(null);
     } catch (err: any) {
       setError(err.message || 'Erro ao carregar dados da equipa');
@@ -146,31 +148,56 @@ export default function TeamManagement({ slug }: { slug: string }) {
     setTimeout(() => setSuccess(null), 3500);
   };
 
-  // Create invitation
-  const handleCreateInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteEmail.trim()) return;
+  function openCollaboratorForm(mode: 'invite' | 'create') {
+    setGeneratedInviteUrl(null);
+    setInvitePermissions([]);
+    setInviteError('');
+    setInviteRole(isOwner ? 'coorganizador' : 'mestre_cerimonias');
+    setInviteEmail('');
+    setCopied(false);
+    setCollaboratorMode(mode);
+  }
+
+  async function submitCollaborator(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inviting || !inviteEmail.trim()) return;
+
+    const access = { email: inviteEmail.trim(), role: inviteRole, permissions: isOwner ? invitePermissions : [] };
+    const form = new FormData(event.currentTarget);
+    const name = String(form.get('name') ?? '').trim();
+    const password = String(form.get('password') ?? '').trim();
+    if (creatingAccount && password !== String(form.get('confirmPassword') ?? '').trim()) {
+      setInviteError('As palavras-passe não coincidem.');
+      return;
+    }
 
     setInviting(true);
     setInviteError('');
+    const fallback = creatingAccount ? 'Não foi possível cadastrar o colaborador.' : 'Não foi possível gerar o convite.';
     try {
-      const res = await fetch(`/api/events/${slug}/invitations`, {
+      const response = await fetch(`/api/events/${slug}/${creatingAccount ? 'team' : 'invitations'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole, permissions: isOwner ? invitePermissions : [] }),
+        body: JSON.stringify(creatingAccount ? { action: 'create-member', ...access, name, password } : access),
       });
-      const data: any = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Falha ao gerar convite');
+      const data = await response.json() as { error?: string; inviteUrl?: string };
+      if (!response.ok) throw new Error(data.error || fallback);
 
-      setGeneratedInviteUrl(new URL(data.inviteUrl, window.location.origin).href);
-      showSuccess('Convite gerado com sucesso!');
-      loadTeamData();
-    } catch (err: any) {
-      setInviteError(err.message);
+      if (creatingAccount) {
+        setCollaboratorMode(null);
+        setSubTab('members');
+        showSuccess('Conta criada. O colaborador já pode entrar com o email e a palavra-passe inicial.');
+      } else if (data.inviteUrl) {
+        setGeneratedInviteUrl(new URL(data.inviteUrl, window.location.origin).href);
+        showSuccess('Convite gerado com sucesso!');
+      }
+      void loadTeamData();
+    } catch (error) {
+      setInviteError(error instanceof Error ? error.message : fallback);
     } finally {
       setInviting(false);
     }
-  };
+  }
 
   // Revoke invitation
   const handleRevokeInvite = async (invitationId: number) => {
@@ -294,24 +321,23 @@ export default function TeamManagement({ slug }: { slug: string }) {
           </p>
         </div>
 
-        {canInvite && <button
-          onClick={() => {
-            setGeneratedInviteUrl(null);
-            setInvitePermissions([]);
-            setInviteError('');
-            setInviteRole(isOwner ? 'coorganizador' : 'mestre_cerimonias');
-            setInviteEmail('');
-            setInviteModalOpen(true);
-          }}
-          className="flex items-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2.5 text-sm font-bold text-white transition shadow-sm"
-        >
-          <UserPlus size={18} /> Convidar Colaborador
-        </button>}
+        <div className="flex flex-wrap gap-2">
+          {canInvite && (
+            <button type="button" className="outline" onClick={() => openCollaboratorForm('invite')}>
+              Convidar colaborador
+            </button>
+          )}
+          {canCreateMember && (
+            <button type="button" className="primary" onClick={() => openCollaboratorForm('create')}>
+              <UserPlus size={17} /> Cadastrar colaborador
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Alerts */}
       {success && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-50 p-4 text-emerald-800 text-sm flex items-center gap-2">
+        <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-50 p-4 text-emerald-800 text-sm flex items-center gap-2">
           <Check size={18} className="text-emerald-600" />
           <span>{success}</span>
         </div>
@@ -591,12 +617,14 @@ export default function TeamManagement({ slug }: { slug: string }) {
         </div>
       )}
 
-      {inviteModalOpen && (
+      {collaboratorMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div role="dialog" aria-modal="true" aria-labelledby="team-invite-heading" className="w-full max-h-[90vh] max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 id="team-invite-heading" className="text-lg font-bold text-slate-900">Convidar para a Equipa</h3>
-              <button type="button" aria-label="Fechar" onClick={() => setInviteModalOpen(false)}>
+              <h3 id="team-invite-heading" className="text-lg font-bold text-slate-900">
+                {creatingAccount ? 'Cadastrar colaborador' : 'Convidar para a equipa'}
+              </h3>
+              <button type="button" aria-label="Fechar" disabled={inviting} onClick={() => setCollaboratorMode(null)}>
                 <X size={18} className="text-slate-400 hover:text-slate-600" />
               </button>
             </div>
@@ -618,8 +646,14 @@ export default function TeamManagement({ slug }: { slug: string }) {
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleCreateInvite} className="space-y-4">
+              <form onSubmit={submitCollaborator} className="space-y-4">
                 {inviteError && <p role="alert" className="text-sm text-rose-700">{inviteError}</p>}
+                {creatingAccount && (
+                  <label className="field">
+                    Nome do colaborador
+                    <input name="name" type="text" required minLength={2} maxLength={120} autoComplete="off" autoFocus />
+                  </label>
+                )}
                 <div>
                   <label htmlFor="team-invite-email" className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                     Email do Colaborador
@@ -628,12 +662,33 @@ export default function TeamManagement({ slug }: { slug: string }) {
                     type="email"
                     id="team-invite-email"
                     required
+                    maxLength={254}
+                    autoComplete="off"
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
                     placeholder="colega@exemplo.com"
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:outline-none"
                   />
                 </div>
+
+                {creatingAccount && (
+                  <div className="space-y-2">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="field">
+                        Palavra-passe inicial
+                        <input name="password" type="password" required minLength={6} maxLength={128}
+                          autoComplete="new-password" aria-describedby="team-initial-password-help" />
+                      </label>
+                      <label className="field">
+                        Confirmar palavra-passe
+                        <input name="confirmPassword" type="password" required minLength={6} maxLength={128} autoComplete="new-password" />
+                      </label>
+                    </div>
+                    <p id="team-initial-password-help" className="text-xs text-slate-600">
+                      Usa pelo menos 6 caracteres. O colaborador pode alterar a palavra-passe nas definições do seu perfil.
+                    </p>
+                  </div>
+                )}
 
                 <div>
                   <label htmlFor="team-invite-role" className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
@@ -672,7 +727,8 @@ export default function TeamManagement({ slug }: { slug: string }) {
                 <div className="flex justify-end gap-3 pt-2">
                   <button
                     type="button"
-                    onClick={() => setInviteModalOpen(false)}
+                    onClick={() => setCollaboratorMode(null)}
+                    disabled={inviting}
                     className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                   >
                     Cancelar
@@ -682,7 +738,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
                     disabled={inviting || !inviteEmail.trim()}
                     className="rounded-xl bg-amber-600 hover:bg-amber-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
                   >
-                    {inviting ? 'A gerar...' : 'Gerar Convite'}
+                    {creatingAccount ? (inviting ? 'A cadastrar…' : 'Criar conta') : (inviting ? 'A gerar…' : 'Gerar convite')}
                   </button>
                 </div>
               </form>
