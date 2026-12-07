@@ -34,6 +34,20 @@ export const galaScenes = [
     icon: '📸',
     sound: 'photo',
   },
+  {
+    id: 'gala_fogos',
+    title: 'Fogos de artifício',
+    desc: 'Vamos para o exterior. Sigam as indicações da equipa.',
+    icon: '🎆',
+    sound: 'outdoors',
+  },
+  {
+    id: 'gala_regresso',
+    title: 'De volta ao salão',
+    desc: 'Podem regressar às mesas. O programa continua dentro de instantes.',
+    icon: '↩',
+    sound: 'return',
+  },
 ] as const;
 
 export type GalaScene = typeof galaScenes[number];

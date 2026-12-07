@@ -850,7 +850,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
             <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
               <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
                 {sceneLibrary.map((s, index) => {
-                  const isCurrent = currentScene === s.id;
+                  const isCurrent = currentScene === s.id && !screenData?.projection;
                   const isStaged = stagedSceneId === s.id;
 
                   return (

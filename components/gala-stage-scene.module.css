@@ -186,3 +186,67 @@
   mask-image: radial-gradient(ellipse, transparent 34%, #000 60%, transparent 78%);
   animation: aperture 1600ms cubic-bezier(.16, 1, .3, 1) both;
 }
+
+.scene[data-scene="gala_fogos"] {
+  --metal: #ffe092;
+  --paper: #fcf9ff;
+  background:
+    radial-gradient(ellipse at 10% 15%, #5030a0 0%, transparent 53%),
+    radial-gradient(ellipse at 94% 83%, #a12368 0%, transparent 49%),
+    #090e31;
+}
+
+.scene[data-scene="gala_fogos"] .ornament {
+  background: radial-gradient(ellipse at center, #080c29 21%, transparent 67%);
+}
+
+.fireworks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.fireworks span {
+  --spark: #ffdb884d;
+  position: absolute;
+  top: 2%;
+  left: 0;
+  width: min(42vw, 43vh);
+  aspect-ratio: 1;
+  background: repeating-conic-gradient(from 12deg, transparent 0deg 9deg, var(--spark) 10deg 11deg, transparent 12deg 20deg);
+  mask-image: radial-gradient(circle, transparent 15%, #000 30%, #000 41%, transparent 66%);
+  animation: bloom 7s ease-in-out infinite alternate;
+}
+
+.fireworks span + span {
+  --spark: #aeeeff65;
+  inset: auto 0 0 auto;
+  animation-delay: -3s;
+}
+
+@keyframes bloom {
+  from { transform: scale(.83) rotate(-8deg); opacity: .5; }
+  to { transform: scale(1.14) rotate(9deg); opacity: .87; }
+}
+
+.scene[data-scene="gala_regresso"] {
+  --metal: #ffdfa9;
+  --paper: #fffbf4;
+  background:
+    radial-gradient(ellipse at 4% 100%, #be590e 0%, transparent 52%),
+    radial-gradient(ellipse at 98% 11%, #ac2c45 0%, transparent 52%),
+    #38151d;
+}
+
+.scene[data-scene="gala_regresso"] .ornament {
+  inset: 5% 12% -38%;
+  border: 2px solid #ffd6a46e;
+  border-radius: 50% 50% 0 0;
+  box-shadow: 0 0 0 3vmin #ffb25d24, 0 0 0 6vmin #ffb25d2e;
+  mask-image: linear-gradient(#000, transparent 80%);
+  animation: lights 9s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fireworks span { animation: none; }
+}

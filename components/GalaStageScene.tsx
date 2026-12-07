@@ -9,6 +9,11 @@ export default function GalaStageScene({ scene, eventTitle, hostName }: {
   return (
     <div className={styles.scene} data-scene={scene.id}>
       <div className={styles.ornament} aria-hidden="true" />
+      {scene.id === 'gala_fogos' && (
+        <div className={styles.fireworks} aria-hidden="true">
+          <span /><span />
+        </div>
+      )}
       <div className={styles.frame} aria-hidden="true" />
       <div className={styles.copy}>
         <p className={styles.eventName}>{eventTitle}</p>

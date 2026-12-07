@@ -8,7 +8,7 @@ import {
 import { eq, and, desc, asc, ne, sql, inArray } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
 import { readProgram } from '@/lib/event-program-server';
-import { readActiveProjection } from '@/lib/projection-server';
+import { clearActiveProjection, readActiveProjection } from '@/lib/projection-server';
 import { getScreenLivePoll } from '@/lib/live-voting-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
@@ -394,33 +394,50 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     const currentVersion = (currentSettings?.version || 1) + 1;
     const action = body.action || '';
 
-    // 1. Switch active scene immediately
-    if ((action === 'set-active-scene' || action === 'set-scene') && body.sceneId) {
-      await db
-        .update(screenSettings)
-        .set({
-          activeSceneId: body.sceneId,
+    // Send an explicit scene to air, clearing any photo or message currently covering the stage.
+    const publishStaged = action === 'publish-staged';
+    const requestedScene = action === 'set-active-scene' || action === 'set-scene' ? body.sceneId : undefined;
+    if (publishStaged || requestedScene) {
+      const updated = db.transaction((tx: typeof db) => {
+        const targetScene = publishStaged
+          ? tx.select({ id: screenSettings.stagedSceneId }).from(screenSettings)
+            .where(eq(screenSettings.eventId, eventId)).get()?.id
+          : requestedScene;
+        if (!targetScene) return null;
+        const scene = {
+          activeSceneId: targetScene,
+          ...(publishStaged ? { stagedSceneId: null } : {}),
           sceneStartedAt: now,
           isPaused: false,
           stageStatus: 'no_ar',
-          version: currentVersion,
           updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, eventId));
+        };
+        const result = tx.insert(screenSettings).values({ eventId, ...scene })
+          .onConflictDoUpdate({
+            target: screenSettings.eventId,
+            set: { ...scene, version: sql`${screenSettings.version} + 1` },
+          })
+          .returning({ activeSceneId: screenSettings.activeSceneId, version: screenSettings.version }).get();
+        if (result) clearActiveProjection(tx, eventId);
+        return result;
+      }, { behavior: 'immediate' });
 
-      await logAuditAction({
-        eventId,
-        userId,
-        userName: authContext?.user?.name || 'Operador AV',
-        action: 'screen:set_scene',
-        entity: 'screen_settings',
-        details: { sceneId: body.sceneId, version: currentVersion },
-      });
+      if (!updated) return NextResponse.json({ error: 'Prepara uma cena antes de a enviar.' }, { status: 409 });
 
-      return NextResponse.json({ ok: true, activeSceneId: body.sceneId, version: currentVersion });
+      if (!publishStaged) {
+        await logAuditAction({
+          eventId,
+          userId,
+          userName: authContext?.user?.name || 'Operador AV',
+          action: 'screen:set_scene',
+          entity: 'screen_settings',
+          details: { sceneId: updated.activeSceneId, version: updated.version },
+        });
+      }
+      return NextResponse.json({ ok: true, ...updated });
     }
 
-    // 2. Stage a scene (prepare in draft without publishing to TV)
+    // Stage a scene (prepare in draft without publishing to TV)
     if ((action === 'stage-scene' && body.sceneId) || action === 'discard-staged') {
       const stagedSceneId = action === 'stage-scene' ? body.sceneId ?? null : null;
       const stageStatus = stagedSceneId ? 'pronto' : 'no_ar';
@@ -439,26 +456,6 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       if (!updated) return NextResponse.json({ error: 'A prévia mudou. Confere a cena preparada.' }, { status: 409 });
 
       return NextResponse.json({ ok: true, stagedSceneId, stageStatus, version: updated.version });
-    }
-
-    // 3. Publish staged scene to TV ("Enviar para o Ar")
-    if (action === 'publish-staged') {
-      const targetScene = currentSettings?.stagedSceneId;
-      if (!targetScene) return NextResponse.json({ error: 'Prepara uma cena antes de a enviar.' }, { status: 409 });
-      await db
-        .update(screenSettings)
-        .set({
-          activeSceneId: targetScene,
-          stagedSceneId: null,
-          stageStatus: 'no_ar',
-          sceneStartedAt: now,
-          isPaused: false,
-          version: currentVersion,
-          updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, eventId));
-
-      return NextResponse.json({ ok: true, activeSceneId: targetScene, version: currentVersion });
     }
 
     // 4. Toggle Pause / Hold rotation

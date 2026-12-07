@@ -231,7 +231,12 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         osc.start(now);
         osc.stop(now + 0.8);
       } else {
-        const notes = type === 'service' ? [659.25, 523.25] : [784, 1046.5, 1318.5];
+        const notes = {
+          service: [659.25, 523.25],
+          photo: [784, 1046.5, 1318.5],
+          outdoors: [523.25, 622.25, 783.99, 1046.5],
+          return: [587.33, 493.88, 392],
+        }[type];
         notes.forEach((note, index) => osc.frequency.setValueAtTime(note, now + index * 0.12));
         gain.gain.setValueAtTime(0.15, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
@@ -260,16 +265,18 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
   const cutAt = screenData?.settings.sceneStartedAt;
   const liveScene = screenData?.settings.activeSceneId;
-  const sceneObscured = !!(screenData?.projection || screenData?.settings.emergencyMode);
+  const projectionVisible = !!screenData?.projection;
+  const emergency = !!screenData?.settings.emergencyMode;
   useEffect(() => {
     if (!liveScene || !cutAt || previewMode) return;
     const cue = `${liveScene}:${cutAt}`;
     const previous = previousCue.current;
+    if (previous && projectionVisible && !emergency) return;
     previousCue.current = cue;
-    if (!previous || previous === cue || !audioEnabled || sceneObscured) return;
+    if (!previous || previous === cue || !audioEnabled || emergency) return;
     const scene = getGalaScene(liveScene);
     if (scene) playChime(scene.sound);
-  }, [audioEnabled, cutAt, liveScene, playChime, previewMode, sceneObscured]);
+  }, [audioEnabled, cutAt, emergency, liveScene, playChime, previewMode, projectionVisible]);
 
   useEffect(() => {
     if (!slug || activeScene !== 'wordcloud') return;
