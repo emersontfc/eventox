@@ -5,13 +5,14 @@ import {
   LayoutDashboard, MapPin, Menu, Music2, Plus, Search, Settings2, Sparkles,
   Trash2, Users, UtensilsCrossed, ClipboardList, X, LogOut, ExternalLink,
   Copy, CheckCheck, Link2, Share2, QrCode, Monitor, Shield, UserCheck, Radio,
-  MonitorPlay, Palette, Crown, Mic2, RotateCcw,
+  MonitorPlay, Palette, Crown, Mic2, RotateCcw, BookOpen,
   type LucideIcon
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { rankGuestNames } from '../lib/guest-name-search';
 import { useLiveRefresh } from '../hooks/use-live-refresh';
-import { canOpenMcPanel, hasPermission } from '../lib/permissions';
+import { hasPermission } from '../lib/permissions';
+import { canOpenOrganizerSection, organizerSectionPermissions } from '../lib/organizer-sections';
 import Hospitality from './Hospitality';
 import GuestImport from './GuestImport';
 import Committee from './Committee';
@@ -71,25 +72,6 @@ const statuses: Record<string, string> = {
 
 const blank: Guest = { id: 0, name: '', phone: '', tableId: 1, seat: 1, status: 'pendente', notes: '' };
 
-const sectionPermissions: Record<string, string> = {
-  guests: 'guests:view',
-  invitations: 'guests:invite',
-  reception: 'guests:checkin',
-  program: 'event:manage',
-  mc: 'mc:view',
-  moderation: 'gallery:moderate',
-  tables: 'tables:view',
-  studio: 'screen:control',
-  screen: 'screen:control',
-  templates: 'event:manage',
-  menu: 'hospitality:view',
-  orders: 'hospitality:view',
-  playlist: 'playlist:view',
-  committee: 'committee:view',
-  team: 'team:view',
-  settings: 'event:manage',
-};
-
 const navigation = [
   { items: [{ id: 'overview', label: 'Visão geral', icon: LayoutDashboard }] },
   { label: 'Evento', items: [
@@ -129,8 +111,7 @@ export default function AdminDashboard({
   initialTab?: string;
 }) {
   const can = (permission: string) => hasPermission(role, permissions, permission);
-  const canOpenSection = (section: string) => section === 'overview' ||
-    (section === 'mc' ? canOpenMcPanel(role, permissions) : Object.hasOwn(sectionPermissions, section) && can(sectionPermissions[section]));
+  const canOpenSection = (section: string) => canOpenOrganizerSection(section, role, permissions);
   const [data, setData] = useState<Data>(initial);
   const [tab, setTab] = useState(() => {
     if (initialTab === 'overview') return initialTab;
@@ -141,7 +122,7 @@ export default function AdminDashboard({
     if (can('event:manage')) return 'overview';
     return role === 'recepcao'
       ? 'reception'
-      : Object.keys(sectionPermissions).find(canOpenSection) || 'overview';
+      : Object.keys(organizerSectionPermissions).find(canOpenSection) || 'overview';
   });
   const [programDirty, setProgramDirty] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -442,6 +423,10 @@ export default function AdminDashboard({
             <div><small>{eventDisplay}</small><strong>{sectionName}</strong></div>
           </div>
           <div className="organizer-header-actions">
+            <a className="organizer-header-action" href={`/${encodeURIComponent(slug)}/docs#equipa`}
+              aria-label="Guia do evento" title="Guia do evento">
+              <BookOpen size={18} aria-hidden="true" /><span>Guia</span>
+            </a>
             {onExit ? (
               <button type="button" className="organizer-header-action" onClick={onExit} aria-label="Ver como convidado" title="Ver como convidado">
                 <Eye size={18} aria-hidden="true" /><span>Ver convite</span>

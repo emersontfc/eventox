@@ -4776,7 +4776,7 @@ button.menu-inventory-visibility:hover {
 .invitation-portal .invitation-day-tabs button[aria-pressed="true"] { background: #713449; color: #fff; border-color: #713449; }
 .invitation-menu .public-menu-card strong { overflow-wrap: anywhere; }
 .invitation-error { color: #902c31; }
-.invitation-footer { text-align: center; color: #715662; font-weight: 700; font-size: 0.875rem; }
+.invitation-footer { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; text-align: center; color: #715662; font-weight: 700; font-size: 0.875rem; }
 .invitation-unavailable { text-align: center; margin: 12vh auto 0; max-width: 440px; padding: 18px; color: #532b43; }
 .rsvp-personal-link-hint { color: var(--portal-text-secondary); font-size: 0.875rem; }
 

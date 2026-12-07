@@ -280,7 +280,11 @@ export default function InvitationView({ token, initial }: { token: string; init
             {section === 'votacao' && data.eventSlug && <PollGuestPanel slug={data.eventSlug} token={token} />}
           </section>
         )}
-        <footer className="invitation-footer">EventoX</footer>
+        <footer className="invitation-footer">
+          <span>EventoX</span>
+          {data.eventSlug && <a className="outline-pill" href={`/${encodeURIComponent(data.eventSlug)}/docs`} target="_blank" rel="noreferrer"
+            aria-label="Guia do evento (abre noutro separador)">Guia do evento</a>}
+        </footer>
       </div>
     </main>
   );

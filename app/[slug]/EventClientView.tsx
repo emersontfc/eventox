@@ -10,7 +10,7 @@ import {
   UtensilsCrossed, CheckCircle2, UserCheck, X, Shield, Clock3, Heart,
   Camera, ExternalLink, Share2, Music2, Navigation, Shirt,
   CheckCheck, Copy, Plus, UserPlus, Play, Send, MessageSquare,
-  Award, QrCode as QrCodeIcon, Disc3, Palette
+  Award, QrCode as QrCodeIcon, Disc3, Palette, BookOpen
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useLiveRefresh } from '../../hooks/use-live-refresh';
@@ -451,6 +451,9 @@ export default function EventClientView({
           <span>Eventox</span>
         </div>
         <div className="portal-nav-actions">
+          <a className="outline-pill" href={`/${encodeURIComponent(event.slug)}/docs`}>
+            <BookOpen size={15} aria-hidden="true" /> Guia do evento
+          </a>
           {isAdmin ? (
             <div className="flex items-center gap-2">
               {canChangeTheme && <button
