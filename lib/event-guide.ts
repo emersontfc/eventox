@@ -81,10 +81,10 @@ export const staffGuide: GuideChapter[] = [
         description: 'Em Equipa e acessos, o administrador pode usar Adicionar membro para definir nome, email, senha inicial, função e acessos adicionais. Usa Convidar colaborador para associar uma conta existente à equipa.',
         steps: [
           'Se entraste pelo PIN do evento, usa o botão de entrada com a conta de administrador que aparece no formulário de cadastro.',
-          'O colaborador entra com o email e a senha inicial. Para trocar a senha, clica no próprio nome no painel pessoal e abre Definições de Perfil.',
+          'O colaborador entra com o email e a senha inicial. Para trocar a senha, abre Minha conta no painel do evento.',
           'Se alguém não vê uma secção, confirma se entrou com a conta certa e revê a função e os acessos adicionais.',
         ],
-        links: [panel('team', 'Equipa e acessos')],
+        links: [panel('team', 'Equipa e acessos'), panel('account', 'Minha conta')],
       },
       {
         title: 'Organiza as tarefas e personaliza o convite',

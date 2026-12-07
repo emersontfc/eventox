@@ -221,7 +221,7 @@ export default function UserDashboardPage() {
 
               <div style={{ borderTop: '1px solid #f0e6e9', paddingTop: '14px', marginTop: '6px' }}>
                 <span style={{ fontSize: '11px', fontWeight: 700, color: '#7a3148', display: 'block', marginBottom: '8px' }}>
-                  ALTERAR PALAVRA-PASSE (OPCIONAL)
+                  ALTERAR A PALAVRA-PASSE DA CONTA (OPCIONAL)
                 </span>
                 <div className="auth-field-row">
                   <label className="auth-field">

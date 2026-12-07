@@ -5,7 +5,7 @@ import {
   LayoutDashboard, MapPin, Menu, Music2, Plus, Search, Settings2, Sparkles,
   Trash2, Users, UtensilsCrossed, ClipboardList, X, LogOut, ExternalLink,
   Copy, CheckCheck, Link2, Share2, QrCode, Monitor, Shield, UserCheck, Radio,
-  MonitorPlay, Palette, Crown, Mic2, RotateCcw, BookOpen,
+  MonitorPlay, Palette, Crown, Mic2, RotateCcw, BookOpen, UserRound,
   type LucideIcon
 } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -24,6 +24,7 @@ import EventProgramEditor from './EventProgramEditor';
 import EventModeration from './EventModeration';
 import McPanel from '../components/McPanel';
 import TeamManagement from '../components/TeamManagement';
+import OrganizerAccount from '../components/OrganizerAccount';
 import ScreenLiveDashboard from '../components/ScreenLiveDashboard';
 import LiveStudioDashboard from '../components/LiveStudioDashboard';
 import EventThemeSelector from '../components/EventThemeSelector';
@@ -95,18 +96,21 @@ const navigation = [
     { id: 'templates', label: 'Aparência', icon: Palette },
     { id: 'settings', label: 'Configurações', icon: Settings2 },
   ] },
+  { items: [{ id: 'account', label: 'Minha conta', icon: UserRound }] },
 ];
 
 export default function AdminDashboard({
   slug,
   role = 'admin',
   permissions = ['*'],
+  accountEmail = null,
   onExit,
   initialTab,
 }: {
   slug: string;
   role?: string;
   permissions?: string[];
+  accountEmail?: string | null;
   onExit?: () => void;
   initialTab?: string;
 }) {
@@ -382,7 +386,7 @@ export default function AdminDashboard({
             const items = group.items.filter(item => canOpenSection(item.id));
             if (!items.length) return null;
             return (
-              <div className="organizer-nav-group" key={group.label ?? 'overview'}>
+              <div className="organizer-nav-group" key={group.label ?? group.items[0].id}>
                 {group.label && <p className="organizer-nav-label">{group.label}</p>}
                 {items.map(({ id, label, icon: Icon }) => (
                   <button type="button" key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
@@ -459,6 +463,8 @@ export default function AdminDashboard({
           {tab === 'committee' && <Committee slug={slug} />}
 
           {tab === 'team' && <TeamManagement slug={slug} />}
+
+          {tab === 'account' && <OrganizerAccount slug={slug} email={accountEmail} />}
 
           {(tab === 'studio' || tab === 'screen') && <LiveStudioDashboard slug={slug} />}
 
@@ -808,6 +814,11 @@ export default function AdminDashboard({
                 <button type="button" className="outline" onClick={() => go('templates')}>Gerir aparência</button>
               </div>
 
+              <div className="settings-card theme-settings-link">
+                <div><h2>Palavra-passe da conta</h2><p>Gere a palavra-passe que usas para entrar com email.</p></div>
+                <button type="button" className="outline" onClick={() => go('account')}>Gerir a minha conta</button>
+              </div>
+
               <div className="settings-card" style={{ marginTop: '24px' }}>
                 <div className="setting-icon"><CalendarDays /></div>
                 <h2>Informações da celebração</h2>
@@ -861,10 +872,13 @@ export default function AdminDashboard({
                       Podes inserir cores em código hexadecimal (#hex) separadas por vírgula para exibir círculos coloridos, ou escrever os nomes das cores.
                     </small>
                   </label>
-                  <label className="field full">Código de Acesso de Administração (PIN)
-                    <input type="text" value={prefs.passcode || ''} onChange={e => setPrefs({ ...prefs, passcode: e.target.value })} placeholder="Ex.: 2026" />
-                    <small style={{ color: '#888', marginTop: '4px' }}>Este código é necessário para entrar neste painel de administração.</small>
-                  </label>
+                  <div className="field full">
+                    <label htmlFor="event-settings-pin">PIN partilhado do evento</label>
+                    <input id="event-settings-pin" type="password" value={prefs.passcode || ''} autoComplete="new-password" maxLength={50}
+                      onChange={e => setPrefs({ ...prefs, passcode: e.target.value })}
+                      aria-describedby="event-pin-help" placeholder="Deixa vazio para manter o PIN atual" />
+                    <small id="event-pin-help">Usado na opção Entrar com o PIN do evento.</small>
+                  </div>
                   <button className="primary" disabled={saving}>Guardar alterações</button>
                 </form>
               </div>

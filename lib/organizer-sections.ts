@@ -20,7 +20,7 @@ export const organizerSectionPermissions: Record<string, string> = {
 };
 
 export function canOpenOrganizerSection(section: string, role: string, permissions: string[]) {
-  if (section === 'overview') return true;
+  if (section === 'overview' || section === 'account') return true;
   if (section === 'mc') return canOpenMcPanel(role, permissions);
   return Object.hasOwn(organizerSectionPermissions, section) &&
     hasPermission(role, permissions, organizerSectionPermissions[section]);

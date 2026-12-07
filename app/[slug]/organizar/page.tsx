@@ -32,6 +32,7 @@ export default async function OrganizerPage({ params, searchParams }: {
       slug={access.event.slug}
       initialTab={typeof tab === 'string' ? tab : undefined}
       role={access.role}
+      accountEmail={access.authenticatedByPasscode ? null : access.user.email}
       permissions={access.permissions}
     />
   );

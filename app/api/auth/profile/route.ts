@@ -9,17 +9,22 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+    return NextResponse.json({ error: 'Entra com o email e a palavra-passe da tua conta.' }, { status: 401 });
   }
 
   try {
-    const body = await request.json() as {
+    const body = await request.json().catch(() => null) as {
       name?: string;
       phone?: string;
       avatarUrl?: string;
       currentPassword?: string;
       newPassword?: string;
-    };
+    } | null;
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      [body.name, body.phone, body.avatarUrl, body.currentPassword, body.newPassword]
+        .some(value => value !== undefined && typeof value !== 'string')) {
+      return NextResponse.json({ error: 'Dados de perfil inválidos.' }, { status: 400 });
+    }
 
     const db = getDb();
     const [fullUser] = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
@@ -41,23 +46,22 @@ export async function POST(request: Request) {
       updates.avatarUrl = body.avatarUrl.trim() || null;
     }
 
-    // Password change
-    if (body.newPassword) {
-      if (!body.currentPassword) {
-        return NextResponse.json(
-          { error: 'É necessário introduzir a palavra-passe atual para definir uma nova.' },
-          { status: 400 }
-        );
-      }
-      if (!verifyPassword(body.currentPassword, fullUser.passwordHash)) {
-        return NextResponse.json({ error: 'A palavra-passe atual está incorreta.' }, { status: 401 });
-      }
+    if (body.newPassword !== undefined) {
       const newPassword = body.newPassword.trim();
       if (newPassword.length < 6) {
         return NextResponse.json(
           { error: 'A nova palavra-passe deve ter pelo menos 6 caracteres.' },
           { status: 400 }
         );
+      }
+      if (!body.currentPassword?.trim()) {
+        return NextResponse.json(
+          { error: 'É necessário introduzir a palavra-passe atual para definir uma nova.' },
+          { status: 400 }
+        );
+      }
+      if (!verifyPassword(body.currentPassword, fullUser.passwordHash)) {
+        return NextResponse.json({ error: 'A palavra-passe atual da conta está incorreta.' }, { status: 401 });
       }
       updates.passwordHash = hashPassword(newPassword);
     }
@@ -76,7 +80,7 @@ export async function POST(request: Request) {
       action: 'user:profile_update',
       entity: 'user',
       entityId: user.id,
-      details: { changedPassword: Boolean(body.newPassword) },
+      details: { changedPassword: Boolean(updates.passwordHash) },
     });
 
     return NextResponse.json({
@@ -90,10 +94,7 @@ export async function POST(request: Request) {
         globalRole: user.globalRole,
       },
     });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Erro ao atualizar perfil.' },
-      { status: 500 }
-    );
+  } catch {
+    return NextResponse.json({ error: 'Não foi possível atualizar o perfil.' }, { status: 500 });
   }
 }

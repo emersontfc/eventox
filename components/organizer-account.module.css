@@ -1,0 +1,41 @@
+.title {
+  margin: 17px 0 0;
+  color: #422c36;
+  font: 600 clamp(1.7rem, 4vw, 2.1rem) 'Playfair Display', Georgia, serif;
+}
+
+.email { overflow-wrap: anywhere; }
+
+.form {
+  display: grid;
+  gap: 15px;
+  max-width: 425px;
+}
+
+.username {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.hint {
+  color: #77686a;
+  font-size: .75rem;
+  font-weight: 500;
+}
+
+.actions { margin-top: 4px; }
+
+.success, .error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: .85rem;
+}
+
+.success { color: #18593b; background: #eaf5ed; }
+.error { color: #902a3a; background: #fff0f0; }
