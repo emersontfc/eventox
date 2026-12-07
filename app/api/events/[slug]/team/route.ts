@@ -3,7 +3,7 @@ import { getDb } from '../../../../../db';
 import { events, users, eventMemberships, invitations, auditLogs } from '../../../../../db/schema';
 import { eq, and, desc } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction } from '../../../../../lib/auth';
-import { hasPermission, ROLE_DEFINITIONS, EventRole } from '../../../../../lib/permissions';
+import { hasPermission, parseOptionalTeamAccess, ROLE_DEFINITIONS, EventRole } from '../../../../../lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,6 +98,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       roles: Object.values(ROLE_DEFINITIONS),
       currentRole: authContext.role,
       isOwner: authContext.role === 'proprietario',
+      canInvite: hasPermission(authContext.role, authContext.permissions, 'team:invite'),
     });
   } catch (err) {
     return NextResponse.json(
@@ -181,14 +182,34 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       return NextResponse.json({ ok: true, status: body.status });
     }
 
-    if (body.action === 'update-permissions' && body.userId) {
-      const permsStr = JSON.stringify(body.permissions || []);
-      await db
-        .update(eventMemberships)
-        .set({ permissions: permsStr })
-        .where(and(eq(eventMemberships.userId, body.userId), eq(eventMemberships.eventId, eventId)));
+    if (body.action === 'update-permissions' && Number.isSafeInteger(body.userId) && body.userId! > 0) {
+      const userId = body.userId!;
+      const result = db.transaction((tx: typeof db) => {
+        const target = tx.select({ role: eventMemberships.role, permissions: eventMemberships.permissions })
+          .from(eventMemberships)
+          .where(and(eq(eventMemberships.userId, userId), eq(eventMemberships.eventId, eventId))).get();
+        if (!target || target.role === 'proprietario' || userId === authContext.event.ownerId) return { error: 'Membro inválido.' };
 
-      return NextResponse.json({ ok: true });
+        let previous: string[] = [];
+        try {
+          const stored = JSON.parse(target.permissions || '[]');
+          if (Array.isArray(stored)) previous = stored.filter((value: unknown) => typeof value === 'string');
+        } catch {}
+        const permissions = parseOptionalTeamAccess(body.permissions, previous);
+        if (!permissions) return { error: 'Confere os acessos adicionais.' };
+
+        tx.update(eventMemberships).set({ permissions: JSON.stringify(permissions) })
+          .where(and(eq(eventMemberships.userId, userId), eq(eventMemberships.eventId, eventId))).run();
+        return { permissions };
+      }, { behavior: 'immediate' }) as { error?: string; permissions?: string[] };
+      if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
+
+      await logAuditAction({
+        eventId, userId: authContext.user.id, userName: authContext.user.name,
+        action: 'team:change_permissions', entity: 'membership', entityId: userId,
+        details: { targetUserId: userId, permissions: result.permissions },
+      });
+      return NextResponse.json({ ok: true, permissions: result.permissions });
     }
 
     return NextResponse.json({ error: 'Ação não suportada.' }, { status: 400 });

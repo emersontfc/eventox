@@ -6,6 +6,8 @@ import {
   Lock, AlertTriangle, RefreshCw, Clock, History, Ban, UserCheck, X
 } from 'lucide-react';
 
+import { hasPermission, optionalTeamAccess } from '@/lib/permissions';
+
 interface Member {
   membershipId: number;
   userId: number;
@@ -67,12 +69,38 @@ const permissionExamples: Record<string, string> = {
   'committee:tasks:update': 'Atualizar tarefas da comissão',
 };
 
+function AccessChoices({ role, selected, onChange }: { role: string; selected: string[]; onChange: (value: string[]) => void }) {
+  return (
+    <fieldset className="rounded-xl border border-slate-200 p-3">
+      <legend className="px-1 text-sm font-semibold text-slate-900">Acessos adicionais</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {optionalTeamAccess.map(access => {
+          const included = hasPermission(role, [], access.id);
+          const checked = included || selected.includes(access.id);
+          return (
+            <label key={access.id} className="flex gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={checked} disabled={included}
+                onChange={event => onChange(event.target.checked ? [...selected, access.id] : selected.filter(id => id !== access.id))} />
+              <span>{access.label}{included && <small className="block text-slate-500">Incluído na função</small>}</span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 export default function TeamManagement({ slug }: { slug: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [roles, setRoles] = useState<RoleDef[]>([]);
   const [isOwner, setIsOwner] = useState(false);
+  const [canInvite, setCanInvite] = useState(false);
+  const [invitePermissions, setInvitePermissions] = useState<string[]>([]);
+  const [editingAccess, setEditingAccess] = useState<{ member: Member; permissions: string[] } | null>(null);
+  const [savingAccess, setSavingAccess] = useState(false);
+  const [accessError, setAccessError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -81,6 +109,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('coorganizador');
+  const [inviteError, setInviteError] = useState('');
   const [inviting, setInviting] = useState(false);
   const [generatedInviteUrl, setGeneratedInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -99,6 +128,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
       setAuditLogs(data.auditLogs || []);
       setRoles(data.roles || []);
       setIsOwner(Boolean(data.isOwner));
+      setCanInvite(Boolean(data.canInvite));
       setError(null);
     } catch (err: any) {
       setError(err.message || 'Erro ao carregar dados da equipa');
@@ -122,11 +152,12 @@ export default function TeamManagement({ slug }: { slug: string }) {
     if (!inviteEmail.trim()) return;
 
     setInviting(true);
+    setInviteError('');
     try {
       const res = await fetch(`/api/events/${slug}/invitations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole, permissions: isOwner ? invitePermissions : [] }),
       });
       const data: any = await res.json();
       if (!res.ok) throw new Error(data.error || 'Falha ao gerar convite');
@@ -135,7 +166,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
       showSuccess('Convite gerado com sucesso!');
       loadTeamData();
     } catch (err: any) {
-      setError(err.message);
+      setInviteError(err.message);
     } finally {
       setInviting(false);
     }
@@ -145,7 +176,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
   const handleRevokeInvite = async (invitationId: number) => {
     if (!confirm('Deseja realmente revogar este convite?')) return;
     try {
-      const res = await fetch(`/api/events/${slug}/invitations?invitationId=${invitationId}`, {
+      const res = await fetch(`/api/events/${slug}/invitations?id=${invitationId}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Falha ao revogar convite');
@@ -207,6 +238,32 @@ export default function TeamManagement({ slug }: { slug: string }) {
     }
   };
 
+  async function saveMemberAccess(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingAccess || savingAccess) return;
+
+    setSavingAccess(true);
+    setAccessError('');
+    try {
+      const response = await fetch(`/api/events/${slug}/team`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update-permissions', userId: editingAccess.member.userId, permissions: editingAccess.permissions,
+        }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Não foi possível guardar os acessos.');
+      setEditingAccess(null);
+      showSuccess('Acessos atualizados.');
+      void loadTeamData();
+    } catch (failure) {
+      setAccessError(failure instanceof Error ? failure.message : 'Não foi possível guardar os acessos.');
+    } finally {
+      setSavingAccess(false);
+    }
+  }
+
   const copyInviteLink = () => {
     if (!generatedInviteUrl) return;
     navigator.clipboard.writeText(generatedInviteUrl);
@@ -237,16 +294,19 @@ export default function TeamManagement({ slug }: { slug: string }) {
           </p>
         </div>
 
-        <button
+        {canInvite && <button
           onClick={() => {
             setGeneratedInviteUrl(null);
+            setInvitePermissions([]);
+            setInviteError('');
+            setInviteRole(isOwner ? 'coorganizador' : 'mestre_cerimonias');
             setInviteEmail('');
             setInviteModalOpen(true);
           }}
           className="flex items-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2.5 text-sm font-bold text-white transition shadow-sm"
         >
           <UserPlus size={18} /> Convidar Colaborador
-        </button>
+        </button>}
       </div>
 
       {/* Alerts */}
@@ -338,7 +398,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
                             onChange={(e) => handleRoleChange(m.userId, e.target.value)}
                             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 focus:outline-none focus:border-amber-500"
                           >
-                            {roles.map((r) => (
+                            {roles.filter(role => role.id !== 'proprietario').map((r) => (
                               <option key={r.id} value={r.id}>
                                 {r.label}
                               </option>
@@ -375,6 +435,15 @@ export default function TeamManagement({ slug }: { slug: string }) {
                       <td className="py-3.5 px-4 text-right">
                         {!isUserOwner && isOwner && (
                           <div className="flex items-center justify-end gap-2">
+                            <button type="button" aria-label={`Editar acessos de ${m.name}`}
+                              title="Editar acessos"
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-amber-50"
+                              onClick={() => {
+                                setAccessError('');
+                                setEditingAccess({ member: m, permissions: m.permissions });
+                              }}>
+                              <Shield size={15} aria-hidden="true" />
+                            </button>
                             <button
                               onClick={() => handleStatusChange(m.userId, m.status)}
                               className={`p-1.5 rounded-lg border transition ${
@@ -422,7 +491,7 @@ export default function TeamManagement({ slug }: { slug: string }) {
                     <div className="flex items-center gap-2">
                       <strong className="text-slate-900 text-sm">{inv.email}</strong>
                       <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-                        {inv.role}
+                        {roles.find(role => role.id === inv.role)?.label ?? inv.role}
                       </span>
                       <span className="text-xs text-slate-400">
                         Expira em {new Date(inv.expiresAt).toLocaleDateString('pt-PT')}
@@ -502,12 +571,32 @@ export default function TeamManagement({ slug }: { slug: string }) {
       )}
 
       {/* Invite Modal */}
+      {editingAccess && (
+        <div className="modal-cover">
+          <section className="modal max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="team-access-heading">
+            <div className="modal-title">
+              <h2 id="team-access-heading">Acessos de {editingAccess.member.name}</h2>
+              <button type="button" aria-label="Fechar" disabled={savingAccess} onClick={() => setEditingAccess(null)}><X size={18} /></button>
+            </div>
+            {accessError && <p className="auth-alert-error" role="alert">{accessError}</p>}
+            <form className="space-y-4" onSubmit={saveMemberAccess}>
+              <AccessChoices role={editingAccess.member.role} selected={editingAccess.permissions}
+                onChange={permissions => setEditingAccess({ ...editingAccess, permissions })} />
+              <div className="modal-actions">
+                <button className="outline" type="button" disabled={savingAccess} onClick={() => setEditingAccess(null)}>Cancelar</button>
+                <button className="primary" type="submit" disabled={savingAccess}>Guardar acessos</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {inviteModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="team-invite-heading" className="w-full max-h-[90vh] max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">Convidar para a Equipa</h3>
-              <button onClick={() => setInviteModalOpen(false)}>
+              <h3 id="team-invite-heading" className="text-lg font-bold text-slate-900">Convidar para a Equipa</h3>
+              <button type="button" aria-label="Fechar" onClick={() => setInviteModalOpen(false)}>
                 <X size={18} className="text-slate-400 hover:text-slate-600" />
               </button>
             </div>
@@ -530,12 +619,14 @@ export default function TeamManagement({ slug }: { slug: string }) {
               </div>
             ) : (
               <form onSubmit={handleCreateInvite} className="space-y-4">
+                {inviteError && <p role="alert" className="text-sm text-rose-700">{inviteError}</p>}
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  <label htmlFor="team-invite-email" className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                     Email do Colaborador
                   </label>
                   <input
                     type="email"
+                    id="team-invite-email"
                     required
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
@@ -545,16 +636,16 @@ export default function TeamManagement({ slug }: { slug: string }) {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  <label htmlFor="team-invite-role" className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                     Função / Responsabilidade
                   </label>
-                  <select
+                  <select id="team-invite-role"
                     value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value)}
+                    onChange={(e) => { setInviteRole(e.target.value); setInvitePermissions([]); }}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:outline-none"
                   >
                     {roles
-                      .filter((r) => r.id !== 'proprietario')
+                      .filter((r) => r.id !== 'proprietario' && (isOwner || r.id !== 'coorganizador'))
                       .map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.label} — {r.description}
@@ -575,6 +666,8 @@ export default function TeamManagement({ slug }: { slug: string }) {
                     </ul>
                   </div>
                 ))}
+
+                {isOwner && <AccessChoices role={inviteRole} selected={invitePermissions} onChange={setInvitePermissions} />}
 
                 <div className="flex justify-end gap-3 pt-2">
                   <button

@@ -35,6 +35,13 @@ export const galaScenes = [
     sound: 'photo',
   },
   {
+    id: 'gala_presentes',
+    title: 'Hora dos presentes',
+    desc: 'Quem quiser entregar um presente pode seguir as indicações da equipa.',
+    icon: '🎁',
+    sound: 'gifts',
+  },
+  {
     id: 'gala_fogos',
     title: 'Fogos de artifício',
     desc: 'Vamos para o exterior. Sigam as indicações da equipa.',

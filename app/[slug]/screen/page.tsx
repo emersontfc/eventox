@@ -237,6 +237,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         const notes = {
           service: [659.25, 523.25],
           photo: [784, 1046.5, 1318.5],
+          gifts: [659.25, 783.99, 987.77],
           outdoors: [523.25, 622.25, 783.99, 1046.5],
           return: [587.33, 493.88, 392],
         }[type];

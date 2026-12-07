@@ -32,7 +32,7 @@ export const eventMemberships = sqliteTable('event_memberships', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
-  role: text('role').notNull().default('coorganizador'), // 'proprietario' | 'coorganizador' | 'recepcao' | 'catering' | 'audiovisual' | 'fotografia' | 'comissao'
+  role: text('role').notNull().default('coorganizador'), // 'proprietario' | 'coorganizador' | 'recepcao' | 'catering' | 'mestre_cerimonias' | 'audiovisual' | 'fotografia' | 'comissao'
   permissions: text('permissions').notNull().default('[]'), // JSON array of custom permissions
   status: text('status').notNull().default('ativo'), // 'ativo' | 'suspenso' | 'bloqueado'
   createdAt: text('created_at').notNull(),

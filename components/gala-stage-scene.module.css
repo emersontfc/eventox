@@ -250,3 +250,32 @@
 @media (prefers-reduced-motion: reduce) {
   .fireworks span { animation: none; }
 }
+
+.scene[data-scene="gala_presentes"] {
+  --metal: #ffdb9a;
+  --paper: #fff8ed;
+  background:
+    radial-gradient(ellipse at 50% 48%, #492039 0%, transparent 54%),
+    radial-gradient(ellipse at 0 100%, #a53e39 0%, transparent 48%),
+    radial-gradient(ellipse at 100% 5%, #795039 0%, transparent 46%),
+    #27142d;
+}
+
+.scene[data-scene="gala_presentes"] .frame {
+  inset: 5.8%;
+  border: 1px solid #eac38388;
+  box-shadow: 0 0 0 .8vmin #edc17d18, inset 0 0 0 .7vmin #ffdba411;
+}
+
+.scene[data-scene="gala_presentes"] .ornament {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse at 8% 91%, transparent 32%, #ffce815c 34%, #c564461c 38%, transparent 42%),
+    radial-gradient(ellipse at 94% 10%, transparent 27%, #ffe3a85f 30%, #ec8a4917 35%, transparent 39%);
+  animation: giftRibbon 7s ease-in-out infinite alternate;
+}
+
+@keyframes giftRibbon {
+  from { opacity: .55; transform: scale(1); }
+  to { opacity: 1; transform: scale(1.05); }
+}

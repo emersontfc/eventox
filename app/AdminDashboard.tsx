@@ -5,12 +5,12 @@ import {
   LayoutDashboard, MapPin, Menu, Music2, Plus, Search, Settings2, Sparkles,
   Trash2, Users, UtensilsCrossed, ClipboardList, X, LogOut, ExternalLink,
   Copy, CheckCheck, Link2, Share2, QrCode, Monitor, Shield, UserCheck, Radio,
-  MonitorPlay, Palette, Crown,
+  MonitorPlay, Palette, Crown, Mic2,
   type LucideIcon
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useLiveRefresh } from '../hooks/use-live-refresh';
-import { hasPermission } from '../lib/permissions';
+import { canOpenMcPanel, hasPermission } from '../lib/permissions';
 import Hospitality from './Hospitality';
 import GuestImport from './GuestImport';
 import Committee from './Committee';
@@ -20,6 +20,7 @@ import SeatingPlanner from './SeatingPlanner';
 import ReceptionDesk from './ReceptionDesk';
 import EventProgramEditor from './EventProgramEditor';
 import EventModeration from './EventModeration';
+import McPanel from '../components/McPanel';
 import TeamManagement from '../components/TeamManagement';
 import ScreenLiveDashboard from '../components/ScreenLiveDashboard';
 import LiveStudioDashboard from '../components/LiveStudioDashboard';
@@ -70,6 +71,7 @@ const sectionPermissions: Record<string, string> = {
   invitations: 'guests:invite',
   reception: 'guests:checkin',
   program: 'event:manage',
+  mc: 'mc:view',
   moderation: 'gallery:moderate',
   tables: 'tables:view',
   studio: 'screen:control',
@@ -91,6 +93,7 @@ const navigation = [
     { id: 'reception', label: 'Receção', icon: UserCheck },
     { id: 'tables', label: 'Mesas e lugares', icon: UtensilsCrossed },
     { id: 'program', label: 'Programa', icon: CalendarDays },
+    { id: 'mc', label: 'Área do MC', icon: Mic2 },
   ] },
   { label: 'Operação', items: [
     { id: 'menu', label: 'Cardápio e bar', icon: UtensilsCrossed },
@@ -121,16 +124,19 @@ export default function AdminDashboard({
   initialTab?: string;
 }) {
   const can = (permission: string) => hasPermission(role, permissions, permission);
+  const canOpenSection = (section: string) => section === 'overview' ||
+    (section === 'mc' ? canOpenMcPanel(role, permissions) : Object.hasOwn(sectionPermissions, section) && can(sectionPermissions[section]));
   const [data, setData] = useState<Data>(initial);
   const [tab, setTab] = useState(() => {
     if (initialTab === 'overview') return initialTab;
-    if (initialTab && Object.hasOwn(sectionPermissions, initialTab) && can(sectionPermissions[initialTab])) {
+    if (initialTab && canOpenSection(initialTab)) {
       return initialTab;
     }
+    if (role === 'mestre_cerimonias') return 'mc';
     if (can('event:manage')) return 'overview';
     return role === 'recepcao'
       ? 'reception'
-      : Object.keys(sectionPermissions).find(section => can(sectionPermissions[section])) || 'overview';
+      : Object.keys(sectionPermissions).find(canOpenSection) || 'overview';
   });
   const [programDirty, setProgramDirty] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -259,7 +265,7 @@ export default function AdminDashboard({
   };
 
   const handleLogout = async () => {
-    if (programDirty && !window.confirm('Sair sem guardar as alterações do programa?')) return;
+    if (programDirty && !window.confirm('Sair sem guardar as alterações?')) return;
     try {
       await Promise.all([
         fetch('/api/auth/logout', {
@@ -316,12 +322,12 @@ export default function AdminDashboard({
   const yes = data.guests.filter(g => ['confirmado', 'presente'].includes(g.status)).length;
   const pending = data.guests.filter(g => g.status === 'pendente').length;
   const go = (name: string) => {
-    if (tab === 'program' && name !== tab && programDirty) {
-      if (!window.confirm('Sair sem guardar as alterações do programa?')) return;
+    if (name !== tab && programDirty) {
+      if (!window.confirm('Sair sem guardar as alterações?')) return;
       setProgramDirty(false);
     }
     if (name !== 'orders') setOrderFilter('ativos');
-    if (name === 'overview' || can(sectionPermissions[name])) {
+    if (canOpenSection(name)) {
       const url = new URL(window.location.href);
       url.searchParams.set('tab', name);
       window.history.replaceState(window.history.state, '', url);
@@ -371,7 +377,7 @@ export default function AdminDashboard({
         </div>
         <nav aria-label="Secções do painel">
           {navigation.map(group => {
-            const items = group.items.filter(item => item.id === 'overview' || can(sectionPermissions[item.id]));
+            const items = group.items.filter(item => canOpenSection(item.id));
             if (!items.length) return null;
             return (
               <div className="organizer-nav-group" key={group.label ?? 'overview'}>
@@ -471,6 +477,7 @@ export default function AdminDashboard({
           )}
 
           {tab === 'invitations' && <GuestInvitations slug={slug} />}
+          {tab === 'mc' && <McPanel slug={slug} onDirtyChange={setProgramDirty} />}
           {tab === 'program' && <EventProgramEditor slug={slug} onDirtyChange={setProgramDirty} />}
           {tab === 'moderation' && <EventModeration slug={slug} />}
           {tab === 'reception' && (

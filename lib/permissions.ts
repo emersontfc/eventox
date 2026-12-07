@@ -3,6 +3,7 @@ export type EventRole =
   | 'coorganizador'
   | 'recepcao'
   | 'catering'
+  | 'mestre_cerimonias'
   | 'audiovisual'
   | 'fotografia'
   | 'comissao';
@@ -77,6 +78,13 @@ export const ROLE_DEFINITIONS: Record<EventRole, RoleDefinition> = {
       'guests:view',
     ],
   },
+  mestre_cerimonias: {
+    id: 'mestre_cerimonias',
+    label: 'Mestre de cerimónias',
+    description: 'Consulta o programa ao vivo, as instruções e as brincadeiras da gala.',
+    badgeColor: '#7548a1',
+    defaultPermissions: ['program:view', 'mc:view'],
+  },
   audiovisual: {
     id: 'audiovisual',
     label: 'Audiovisual (Ecrã & Som)',
@@ -130,6 +138,50 @@ export const ROLE_DEFINITIONS: Record<EventRole, RoleDefinition> = {
     ],
   },
 };
+
+export const optionalTeamAccess = [
+  { id: 'program:view', label: 'Consultar o programa ao vivo' },
+  { id: 'mc:view', label: 'Consultar instruções e brincadeiras do MC' },
+  { id: 'mc:manage', label: 'Editar instruções e brincadeiras do MC' },
+  { id: 'guests:view', label: 'Consultar convidados' },
+  { id: 'guests:invite', label: 'Gerir convites digitais dos convidados' },
+  { id: 'guests:checkin', label: 'Registar entradas e consultar convidados e mesas' },
+  { id: 'tables:view', label: 'Consultar mesas e lugares' },
+  { id: 'hospitality:view', label: 'Consultar cardápio e pedidos' },
+  { id: 'hospitality:menu:manage', label: 'Consultar e editar cardápio e secções' },
+  { id: 'playlist:view', label: 'Consultar a playlist' },
+  { id: 'playlist:control', label: 'Gerir músicas e playlist' },
+  { id: 'screen:control', label: 'Operar o Estúdio Live' },
+  { id: 'games:host', label: 'Operar quiz e votações (requer Estúdio Live)' },
+  { id: 'gallery:moderate', label: 'Moderar galeria e mural' },
+  { id: 'committee:view', label: 'Consultar comissão e tarefas' },
+  { id: 'committee:tasks:update', label: 'Atualizar tarefas da comissão' },
+] as const;
+
+export function parseOptionalTeamAccess(input: unknown, retained: string[] = []): string[] | null {
+  if (!Array.isArray(input) || input.length > 100 ||
+    !input.every(value => typeof value === 'string' && (retained.includes(value) || optionalTeamAccess.some(access => access.id === value)))) {
+    return null;
+  }
+  const access = new Set<string>(input);
+  if (access.has('guests:checkin')) {
+    access.add('guests:view');
+    access.add('tables:view');
+  }
+  if (access.has('hospitality:menu:manage')) access.add('hospitality:view');
+  if (access.has('playlist:control')) access.add('playlist:view');
+  if (access.has('committee:tasks:update')) access.add('committee:view');
+  return [...access];
+}
+
+export function canEditMcBrief(role: string, permissions: string[]) {
+  return hasPermission(role, permissions, 'event:manage') || hasPermission(role, permissions, 'mc:manage');
+}
+
+export function canOpenMcPanel(role: string, permissions: string[]) {
+  return canEditMcBrief(role, permissions) || hasPermission(role, permissions, 'mc:view') ||
+    hasPermission(role, permissions, 'program:view');
+}
 
 export const MODULE_ACTIONS = [
   { module: 'guests', label: 'Convidados & RSVP', actions: ['view', 'create', 'edit', 'delete', 'checkin', 'rsvp', 'invite'] },
