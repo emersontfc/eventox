@@ -95,7 +95,7 @@
   margin-bottom: 10px;
 }
 
-.live-poll-operator-card input {
+.live-poll-operator-card :is(input, select) {
   width: 100%;
   min-width: 0;
   padding: 10px;
@@ -252,3 +252,21 @@
 }
 
 .live-poll-delete p { margin: 0 0 8px; }
+
+.live-poll-table-votes {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--poll-border);
+}
+
+.live-poll-table-votes h4 { margin: 0 0 8px; font-weight: 700; }
+
+.live-poll-table-votes form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  margin: 10px 0;
+}
+
+.live-poll-table-votes label { margin: 0 0 4px; overflow-wrap: anywhere; }

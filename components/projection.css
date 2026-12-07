@@ -29,9 +29,85 @@
 .screen-program-live { display: grid; gap: 10px; font-size: clamp(1rem,2.5vw,2rem); }
 .screen-program-live p { margin: 0; padding: 8px 12px; border: 1px solid #ffffff26; border-radius: 9px; background: #00000055; overflow-wrap: anywhere; }
 .screen-program-live p span { display: block; margin-bottom: 4px; color: #f6c993; font-size: .72em; font-weight: bold; }
-.screen-poll-title { color: #fff; font-size: clamp(1.4rem,4vw,3rem); line-height: 1.16; overflow-wrap: anywhere; }
-.screen-poll .screen-poll-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); gap: 7px; }
-.screen-poll-options li { padding: 8px; border-radius: 7px; background: #ffffff13; overflow-wrap: anywhere; }
+.screen-poll {
+  width: min(100%, 72rem);
+  max-height: 100%;
+  overflow: auto;
+  padding: clamp(10px, 3vmin, 32px);
+  text-align: center;
+}
+
+.screen-poll-title {
+  margin: 0 auto;
+  color: #fff;
+  font-size: clamp(1.45rem, 6.2vmin, 4.25rem);
+  font-weight: 850;
+  line-height: 1.07;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.screen-poll-instruction {
+  margin: .5em auto 1.15em;
+  color: #fff0b5;
+  font-size: clamp(.95rem, 3.05vmin, 2.1rem);
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+.screen-poll-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(7px, 1.65vmin, 20px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.screen-poll .screen-poll-options li {
+  --poll-option-accent: #fbd579;
+  display: flex;
+  align-items: center;
+  gap: clamp(7px, 1.8vmin, 20px);
+  min-height: clamp(3rem, 10vmin, 7rem);
+  padding: clamp(7px, 1.65vmin, 18px);
+  border: 1px solid color-mix(in srgb, var(--poll-option-accent) 65%, #10182f);
+  border-radius: clamp(8px, 1.75vmin, 20px);
+  background: linear-gradient(115deg, #1d2549, #11182f 84%);
+  color: #fff;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.screen-poll .screen-poll-options li:nth-child(3n + 2) { --poll-option-accent: #8befff; }
+.screen-poll .screen-poll-options li:nth-child(3n) { --poll-option-accent: #e5b4ff; }
+
+.screen-poll-letter {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: clamp(2.15rem, 6.1vmin, 4.4rem);
+  aspect-ratio: 1;
+  border-radius: .26em;
+  background: var(--poll-option-accent);
+  color: #15132a;
+  font-size: clamp(1.25rem, 4.4vmin, 3rem);
+  font-weight: 900;
+}
+
+.screen-poll-answer {
+  display: grid;
+  gap: .25em;
+  min-width: 0;
+  font-size: clamp(1rem, 3.6vmin, 2.65rem);
+  line-height: 1.12;
+}
+
+.screen-poll-options .screen-poll-count[data-vote-count] { color: var(--poll-option-accent); font-size: .78em; font-weight: 750; }
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .screen-poll-options { grid-template-columns: 1fr; }
+}
 
 .projection-live-preview[data-long-text="true"] blockquote,
 .projection-live-preview[data-with-photo="true"] blockquote {

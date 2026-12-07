@@ -6,7 +6,7 @@ import { getEventMembershipContext } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 import type { PollCommand } from '@/lib/live-voting';
 import {
-  createLivePoll, getGuestPoll, getManagedLivePolls, manageLivePoll, PollError, recordPollVote, updateLivePoll,
+  createLivePoll, getGuestPoll, getManagedLivePolls, manageLivePoll, PollError, recordPollVote, recordTableVote, updateLivePoll,
 } from '@/lib/live-voting-server';
 
 export const dynamic = 'force-dynamic';
@@ -74,7 +74,18 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
 
     const event = await operatorEvent(slug);
+    if (body.action === 'table-vote') {
+      if (!isId(body.pollId) || !isId(body.tableId) || !isId(body.optionId)) {
+        throw new PollError(400, 'Seleciona uma mesa e uma opção válidas.');
+      }
+      recordTableVote(event.id, body.pollId, body.tableId, body.optionId);
+      return reply({ polls: getManagedLivePolls(event.id) });
+    }
     if (body.action === 'create' || body.action === 'update') {
+      const mode = body.mode;
+      if (mode !== undefined && mode !== 'individual' && mode !== 'tables') {
+        throw new PollError(400, 'Seleciona um modo de votação válido.');
+      }
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       const labels: string[] = Array.isArray(body.options) ? body.options.map((value: unknown) =>
         typeof value === 'string' ? value.trim() : '',
@@ -87,9 +98,9 @@ export async function POST(request: Request, { params }: RouteContext) {
       if (uniqueLabels.size !== labels.length) throw new PollError(400, 'As opções devem ser diferentes.');
       if (body.action === 'update') {
         if (!isId(body.pollId)) throw new PollError(400, 'Votação inválida.');
-        updateLivePoll(event.id, body.pollId, title, labels, body.resetVotes === true);
+        updateLivePoll(event.id, body.pollId, title, labels, body.resetVotes === true, mode);
       } else {
-        createLivePoll(event.id, title, labels);
+        createLivePoll(event.id, title, labels, mode ?? 'individual');
       }
       return reply({ polls: getManagedLivePolls(event.id) }, body.action === 'create' ? 201 : 200);
     }

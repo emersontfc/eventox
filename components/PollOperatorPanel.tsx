@@ -2,20 +2,22 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { BarChart3, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
-import { pollStatusLabels, type LivePoll, type PollCommand } from '@/lib/live-voting';
+import { pollOptionLetter, pollStatusLabels, type ManagedLivePoll, type PollCommand, type PollMode } from '@/lib/live-voting';
 import './live-polls.css';
 
 type PollRequest =
-  | { action: 'create'; title: string; options: string[] }
-  | { action: 'update'; pollId: number; title: string; options: string[]; resetVotes: boolean }
+  | { action: 'create'; title: string; options: string[]; mode: PollMode }
+  | { action: 'update'; pollId: number; title: string; options: string[]; resetVotes: boolean; mode: PollMode }
+  | { action: 'table-vote'; pollId: number; tableId: number; optionId: number }
   | { action: PollCommand; pollId: number };
 
 const commandErrors = 'Não foi possível guardar a votação.';
 
 export default function PollOperatorPanel({ slug }: { slug: string }) {
   const endpoint = `/api/games/${encodeURIComponent(slug)}/polls`;
-  const [polls, setPolls] = useState<LivePoll[] | null>(null);
+  const [polls, setPolls] = useState<ManagedLivePoll[] | null>(null);
   const [title, setTitle] = useState('');
+  const [mode, setMode] = useState<PollMode>('tables');
   const [options, setOptions] = useState(['', '']);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -40,7 +42,7 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
       try {
         const response = await fetch(`${endpoint}?manage=1`, { cache: 'no-store', signal: request.signal });
         if (!response.ok) throw new Error('Não foi possível carregar as votações.');
-        const data = await response.json() as { polls: LivePoll[] };
+        const data = await response.json() as { polls: ManagedLivePoll[] };
         if (id === requestId.current) {
           setPolls(data.polls);
           setSyncError(false);
@@ -66,13 +68,15 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
   function resetForm() {
     setEditingId(null);
     setTitle('');
+    setMode('tables');
     setOptions(['', '']);
     setResetVotes(false);
   }
 
-  function edit(poll: LivePoll) {
+  function edit(poll: ManagedLivePoll) {
     setEditingId(poll.id);
     setTitle(poll.title);
+    setMode(poll.mode);
     setOptions(poll.options.map(option => option.label));
     setResetVotes(false);
     setError('');
@@ -90,7 +94,7 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
-      const data = await response.json() as { polls: LivePoll[]; error?: string };
+      const data = await response.json() as { polls: ManagedLivePoll[]; error?: string };
       if (!response.ok) throw new Error(data.error || commandErrors);
       setPolls(data.polls);
       if (body.action === 'create' || body.action === 'update' || (body.action === 'delete' && body.pollId === editingId)) {
@@ -100,7 +104,8 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
       const notices: Record<typeof body.action, string> = {
         create: 'Rascunho guardado.',
         update: 'Alterações guardadas.',
-        open: 'Votação aberta aos convidados.',
+        open: 'Votação aberta.',
+        'table-vote': 'Voto da mesa registado.',
         close: 'Votação encerrada.',
         reveal: 'Resultados publicados.',
         project: 'Votação enviada para o ecrã.',
@@ -117,20 +122,26 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
   return (
     <section className="live-poll-operator" aria-label="Gerir votações">
       <div className="live-poll-heading"><BarChart3 size={22} aria-hidden="true" /><h2>Votações</h2></div>
-      <p>Usa «Enviar para o ecrã» para mostrar a pergunta e as opções. Abre a votação quando quiseres receber votos pelo convite pessoal.</p>
+      <p>Projeta a pergunta e abre a votação. Em «Por mesas», a organização regista uma resposta por mesa. Em «Individual», cada convidado vota pelo seu convite.</p>
       {error && <p className="live-poll-error" role="alert">{error}</p>}
       {syncError && <p className="live-poll-error" role="status">Não foi possível atualizar as votações.</p>}
       {feedback && <p className="live-poll-confirmed" role="status">{feedback}</p>}
       <div className="live-poll-operator-layout">
         <form className="live-poll-operator-card" onSubmit={event => {
           event.preventDefault();
-          void send(editingId === null ? { action: 'create', title, options } :
-            { action: 'update', pollId: editingId, title, options, resetVotes });
+          void send(editingId === null ? { action: 'create', title, options, mode } :
+            { action: 'update', pollId: editingId, title, options, resetVotes, mode });
         }}>
           <h3>{editingId === null ? 'Nova votação' : 'Editar votação'}</h3>
           <label>Pergunta
             <input ref={questionInput} required maxLength={140} value={title} placeholder="Que música ouvimos a seguir?"
               disabled={busy} onChange={event => setTitle(event.target.value)} />
+          </label>
+          <label>Como vão votar?
+            <select value={mode} disabled={busy} onChange={event => setMode(event.target.value === 'tables' ? 'tables' : 'individual')}>
+              <option value="tables">Por mesas</option>
+              <option value="individual">Individual pelo convite</option>
+            </select>
           </label>
           {options.map((option, index) => (
             <div className="live-poll-option-field" key={index}>
@@ -172,11 +183,16 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
                 <h3>{poll.title}</h3><span>{pollStatusLabels[poll.status]}</span>
               </div>
               <ul className="live-poll-options-summary">
-                {poll.options.map(option => (
-                  <li key={option.id}><span>{option.label}</span><strong>{option.votes}</strong></li>
+                {poll.options.map((option, index) => (
+                  <li key={option.id}><span>{pollOptionLetter(index)} · {option.label}</span><strong>{option.votes}</strong></li>
                 ))}
               </ul>
-              {poll.status !== 'draft' && <p>{poll.totalVotes} {poll.totalVotes === 1 ? 'voto' : 'votos'}</p>}
+              <p>
+                {poll.mode === 'tables' ? 'Por mesas' : 'Individual'}
+                {poll.status !== 'draft' && (poll.mode === 'tables'
+                  ? ` · ${poll.totalVotes} ${poll.totalVotes === 1 ? 'mesa votou' : 'mesas votaram'}`
+                  : ` · ${poll.totalVotes} ${poll.totalVotes === 1 ? 'voto' : 'votos'}`)}
+              </p>
               <div className="live-poll-actions">
                 {poll.status === 'draft' && (
                   <button type="button" className="live-poll-primary" disabled={busy || hasOpenPoll}
@@ -198,6 +214,33 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
                   <Trash2 size={16} aria-hidden="true" /> Eliminar
                 </button>
               </div>
+              {poll.tableBallots && (
+                <section className="live-poll-table-votes" aria-label="Votos das mesas">
+                  <h4>Registar um voto por mesa</h4>
+                  {poll.tableBallots.length === 0 && <p>Adiciona mesas ao evento para registar os votos.</p>}
+                  {poll.tableBallots.map(table => (
+                    <form key={`${table.id}:${table.optionId}:${poll.options[0]?.id}`} onSubmit={event => {
+                      event.preventDefault();
+                      const optionId = Number(new FormData(event.currentTarget).get('optionId'));
+                      if (optionId > 0) void send({ action: 'table-vote', pollId: poll.id, tableId: table.id, optionId });
+                    }}>
+                      <div>
+                        <label htmlFor={`table-vote-${poll.id}-${table.id}`}>{table.name}</label>
+                        <select id={`table-vote-${poll.id}-${table.id}`} name="optionId" required
+                          disabled={busy} defaultValue={table.optionId ?? ''}>
+                          <option value="" disabled>Escolher resposta</option>
+                          {poll.options.map((option, index) => (
+                            <option key={option.id} value={option.id}>{pollOptionLetter(index)} · {option.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <button type="submit" className="live-poll-secondary" disabled={busy}>
+                        {table.optionId === null ? 'Registar voto' : 'Corrigir voto'}
+                      </button>
+                    </form>
+                  ))}
+                </section>
+              )}
               {deleteId === poll.id && (
                 <div className="live-poll-delete">
                   <p>Eliminar esta votação e todos os seus votos?</p>

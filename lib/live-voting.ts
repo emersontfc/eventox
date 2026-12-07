@@ -1,12 +1,20 @@
 export type LivePollStatus = 'draft' | 'open' | 'closed' | 'revealed';
+export type PollMode = 'individual' | 'tables';
+
 export type LivePoll = {
   id: number;
   title: string;
+  mode: PollMode;
   status: LivePollStatus;
   active: boolean;
   options: { id: number; label: string; votes: number | null }[];
   totalVotes: number | null;
 };
+
+export type TableBallot = { id: number; name: string; optionId: number | null };
+export type ManagedLivePoll = LivePoll & { tableBallots?: TableBallot[] };
+
+export const pollOptionLetter = (index: number) => String.fromCharCode(65 + index);
 
 export type GuestPoll = {
   poll: LivePoll | null;

@@ -2,7 +2,7 @@
 import type { ProgramItem } from '../../../lib/event-program';
 import type { ActiveProjection } from '@/lib/projection';
 import type { PublicLiveProgram } from '@/lib/live-program';
-import type { LivePoll } from '@/lib/live-voting';
+import { pollOptionLetter, type LivePoll } from '@/lib/live-voting';
 import { projectorFrame, PROJECTOR_HEARTBEAT_MS } from '@/lib/projector-status';
 import ProjectionPreview from '@/components/ProjectionPreview';
 import GalaStageScene from '@/components/GalaStageScene';
@@ -967,23 +967,28 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
           {/* 4. SCENE: LIVE POLLS */}
           {currentSceneType === 'poll' && livePoll && (
-            <section data-scene-card className="screen-poll w-full max-w-4xl mx-auto rounded-3xl p-5 sm:p-8 text-center space-y-3">
-              <p className="text-amber-200">
-                {livePoll.status === 'draft' ? 'A votação vai abrir em breve' :
-                  livePoll.status === 'open' ? 'Vota no teu convite digital' :
-                  livePoll.status === 'closed' ? 'Votação encerrada' : 'Resultados da votação'}
-              </p>
+            <section className="screen-poll">
               <h2 className="screen-poll-title">{livePoll.title}</h2>
-              <ul className="screen-poll-options">
-                {livePoll.options.map(option => (
+              <p className="screen-poll-instruction">
+                {livePoll.status === 'draft' ? 'A votação vai abrir em breve' :
+                  livePoll.status === 'open' ? (livePoll.mode === 'tables'
+                    ? 'Escolham uma letra por mesa e comuniquem-na à organização.'
+                    : 'Vota no teu convite digital') :
+                    livePoll.status === 'closed' ? 'Votação encerrada' : 'Resultados da votação'}
+              </p>
+              <ol className="screen-poll-options">
+                {livePoll.options.map((option, index) => (
                   <li key={option.id} data-poll-result={livePoll.status === 'revealed' ? '' : undefined}>
-                    <strong>{option.label}</strong>
-                    {option.votes !== null && <span data-vote-count className="block">
-                      {option.votes} {option.votes === 1 ? 'voto' : 'votos'}
-                    </span>}
+                    <span className="screen-poll-letter" aria-label={`Opção ${pollOptionLetter(index)}`}>{pollOptionLetter(index)}</span>
+                    <div className="screen-poll-answer">
+                      <strong>{option.label}</strong>
+                      {option.votes !== null && <span data-vote-count className="screen-poll-count">
+                        {option.votes} {livePoll.mode === 'tables' ? (option.votes === 1 ? 'mesa' : 'mesas') : (option.votes === 1 ? 'voto' : 'votos')}
+                      </span>}
+                    </div>
                   </li>
                 ))}
-              </ul>
+              </ol>
             </section>
           )}
           {currentSceneType === 'poll' && !livePoll && (

@@ -93,13 +93,15 @@ export default function PollGuestPanel({ slug, token }: { slug: string; token?: 
       </div>
       {error && <p className="live-poll-error" role="alert">{error}</p>}
       {syncError && <p className="live-poll-error" role="status">Não foi possível atualizar. A tentar novamente…</p>}
-      {!token && <p>Abre o teu convite pessoal e escolhe <strong>Votação ao vivo</strong> para participar.</p>}
+      {!token && poll?.mode !== 'tables' && <p>Abre o teu convite pessoal e escolhe <strong>Votação ao vivo</strong> para participar.</p>}
       {!data && <p>A carregar votação…</p>}
       {data && !poll && <p>Nenhuma votação aberta neste momento.</p>}
       {poll && (
         <>
           <h3>{poll.title}</h3>
-          {token && voters.length === 0 && <p>O link do convite deixou de permitir votar.</p>}
+          {poll.status === 'open' && poll.mode === 'tables' &&
+            <p>Escolham uma resposta em conjunto na vossa mesa e comuniquem-na à organização.</p>}
+          {poll.mode === 'individual' && token && voters.length === 0 && <p>O link do convite deixou de permitir votar.</p>}
           {voters.length > 1 && (
             <fieldset className="live-poll-voters">
               <legend>Quem vai votar?</legend>
@@ -138,7 +140,7 @@ export default function PollGuestPanel({ slug, token }: { slug: string; token?: 
           {poll.status === 'closed' && <p role="status">Votação encerrada. Aguarda os resultados.</p>}
           {poll.status === 'revealed' && (
             <div className="live-poll-results" aria-label="Resultados">
-              <p>{poll.totalVotes} {poll.totalVotes === 1 ? 'voto' : 'votos'}</p>
+              <p>{poll.totalVotes} {poll.mode === 'tables' ? (poll.totalVotes === 1 ? 'mesa votou' : 'mesas votaram') : (poll.totalVotes === 1 ? 'voto' : 'votos')}</p>
               <ul>
                 {poll.options.map(choice => {
                   const percent = poll.totalVotes ? Math.round((choice.votes ?? 0) * 100 / poll.totalVotes) : 0;

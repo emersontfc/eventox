@@ -141,8 +141,9 @@
   letter-spacing: .12em;
 }
 
-.content:is([data-scene="countdown"], [data-scene="poll"], [data-scene="wordcloud"],
-  [data-scene="tribute"], [data-scene="fun_quote"]) h2 {
+.content:is([data-scene="countdown"], [data-scene="wordcloud"],
+  [data-scene="tribute"], [data-scene="fun_quote"]) h2,
+.content[data-scene="poll"] > div h2 {
   font-size: clamp(1.8rem, min(7.3vw, 8.7vh), 6rem);
   line-height: 1.04;
 }

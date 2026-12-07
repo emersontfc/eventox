@@ -2,15 +2,16 @@ import 'server-only';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { getDb } from '../db';
-import { guestInvitations, guests, screenSettings, settings } from '../db/schema';
+import { guestInvitations, guests, guestTables, screenSettings, settings } from '../db/schema';
 import { isGuestInvitationToken } from './guest-invitation-server';
 import { clearActiveProjection } from './projection-server';
-import type { GuestPoll, LivePoll, LivePollStatus, PollCommand } from './live-voting';
+import type { GuestPoll, LivePoll, LivePollStatus, ManagedLivePoll, PollCommand, PollMode, TableBallot } from './live-voting';
 
 const polls = sqliteTable('live_polls', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   eventId: integer('event_id').notNull(),
   title: text('title').notNull(),
+  mode: text('mode').$type<PollMode>().notNull().default('individual'),
   status: text('status').$type<LivePollStatus>().notNull().default('draft'),
   active: integer('active', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull(),
@@ -30,6 +31,15 @@ const pollVotes = sqliteTable('live_poll_votes', {
   votedAt: text('voted_at').notNull(),
 }, table => [
   primaryKey({ columns: [table.pollId, table.guestId] }),
+]);
+
+const tableVotes = sqliteTable('live_poll_table_votes', {
+  pollId: integer('poll_id').notNull(),
+  optionId: integer('option_id').notNull(),
+  tableId: integer('table_id').notNull(),
+  votedAt: text('voted_at').notNull(),
+}, table => [
+  primaryKey({ columns: [table.pollId, table.tableId] }),
 ]);
 
 type PollRow = typeof polls.$inferSelect;
@@ -56,14 +66,15 @@ function toView(db: ReturnType<typeof getDb>, poll: PollRow, includeVotes: boole
   const options = optionsFor(db, poll.id);
   const totals = new Map<number, number>();
   if (includeVotes) {
+    const source = poll.mode === 'tables' ? tableVotes : pollVotes;
     const rows: { optionId: number; quantity: number }[] = db.select({
-      optionId: pollVotes.optionId, quantity: count(),
-    }).from(pollVotes).where(eq(pollVotes.pollId, poll.id)).groupBy(pollVotes.optionId).all();
+      optionId: source.optionId, quantity: count(),
+    }).from(source).where(eq(source.pollId, poll.id)).groupBy(source.optionId).all();
     for (const row of rows) totals.set(row.optionId, row.quantity);
   }
 
   return {
-    id: poll.id, title: poll.title, status: poll.status, active: poll.active,
+    id: poll.id, title: poll.title, mode: poll.mode, status: poll.status, active: poll.active,
     options: options.map(option => ({
       id: option.id, label: option.label, votes: includeVotes ? totals.get(option.id) ?? 0 : null,
     })),
@@ -92,11 +103,23 @@ export function getScreenLivePoll(eventId: number): LivePoll | null {
   return poll ? toView(db, poll, poll.status === 'revealed') : null;
 }
 
-export function getManagedLivePolls(eventId: number): LivePoll[] {
+export function getManagedLivePolls(eventId: number): ManagedLivePoll[] {
   const db = getDb();
   const rows: PollRow[] = db.select().from(polls).where(eq(polls.eventId, eventId))
     .orderBy(desc(polls.active), desc(polls.id)).all();
-  return rows.map(row => toView(db, row, true));
+  return rows.map(row => ({
+    ...toView(db, row, true),
+    ...(row.mode === 'tables' && row.status === 'open' && row.active
+      ? { tableBallots: tableBallots(db, eventId, row.id) } : {}),
+  }));
+}
+
+function tableBallots(db: ReturnType<typeof getDb>, eventId: number, pollId: number): TableBallot[] {
+  return db.select({ id: guestTables.id, name: guestTables.name, optionId: tableVotes.optionId })
+    .from(guestTables)
+    .leftJoin(tableVotes, and(eq(tableVotes.tableId, guestTables.id), eq(tableVotes.pollId, pollId)))
+    .where(eq(guestTables.eventId, eventId))
+    .orderBy(asc(guestTables.id)).all();
 }
 
 function invitationVoters(db: ReturnType<typeof getDb>, eventId: number, token: unknown): EligibleVoter[] {
@@ -118,7 +141,7 @@ export function getGuestPoll(eventId: number, token: unknown): GuestPoll {
   const poll = activePoll(db, eventId);
   if (!poll) return { poll: null, voters: [] };
 
-  const eligible = invitationVoters(db, eventId, token);
+  const eligible = poll.mode === 'individual' ? invitationVoters(db, eventId, token) : [];
   const votesByGuest = new Map<number, number>();
   if (eligible.length) {
     const responses: { guestId: number; optionId: number }[] = db.select({
@@ -147,17 +170,17 @@ function bumpScreen(db: ReturnType<typeof getDb>, eventId: number, scene?: 'poll
     }).run();
 }
 
-export function createLivePoll(eventId: number, title: string, labels: string[]) {
+export function createLivePoll(eventId: number, title: string, labels: string[], mode: PollMode) {
   const db = getDb();
   db.transaction(() => {
-    const row = db.insert(polls).values({ eventId, title, createdAt: new Date().toISOString() })
+    const row = db.insert(polls).values({ eventId, title, mode, createdAt: new Date().toISOString() })
       .returning({ id: polls.id }).get();
     db.insert(pollOptions).values(labels.map((label, position) => ({ pollId: row.id, label, position }))).run();
     bumpScreen(db, eventId);
   }, { behavior: 'immediate' });
 }
 
-export function updateLivePoll(eventId: number, id: number, title: string, labels: string[], resetVotes: boolean) {
+export function updateLivePoll(eventId: number, id: number, title: string, labels: string[], resetVotes: boolean, mode?: PollMode) {
   const db = getDb();
   db.transaction(() => {
     const row = eventPoll(db, eventId, id);
@@ -166,16 +189,18 @@ export function updateLivePoll(eventId: number, id: number, title: string, label
     const previousOptions = optionsFor(db, id);
     const optionsChanged = previousOptions.length !== labels.length ||
       previousOptions.some((option, index) => option.label !== labels[index]);
-    if (row.title === title && !optionsChanged) return;
+    const nextMode = mode ?? row.mode;
+    if (row.title === title && !optionsChanged && row.mode === nextMode) return;
 
-    const hasVotes = !!db.select({ option: pollVotes.optionId }).from(pollVotes)
-      .where(eq(pollVotes.pollId, id)).limit(1).get();
+    const source = row.mode === 'tables' ? tableVotes : pollVotes;
+    const hasVotes = !!db.select({ option: source.optionId }).from(source)
+      .where(eq(source.pollId, id)).limit(1).get();
     if (hasVotes && !resetVotes) {
       throw new PollError(409, 'Esta votação já tem votos. Confirma a reposição dos votos para guardar as alterações.');
     }
 
-    if (hasVotes) db.delete(pollVotes).where(eq(pollVotes.pollId, id)).run();
-    db.update(polls).set({ title, ...(hasVotes ? { status: 'draft', active: false } : {}) })
+    if (hasVotes) db.delete(source).where(eq(source.pollId, id)).run();
+    db.update(polls).set({ title, mode: nextMode, ...(hasVotes ? { status: 'draft', active: false } : {}) })
       .where(eq(polls.id, id)).run();
     // New option IDs prevent an already loaded ballot from casting a vote on the edited question.
     db.delete(pollOptions).where(eq(pollOptions.pollId, id)).run();
@@ -235,6 +260,7 @@ export function recordPollVote(eventId: number, token: unknown, pollId: number, 
     if (!voter) throw new PollError(403, 'Abre o teu convite pessoal para votar.');
     const poll = activePoll(db, eventId);
     if (poll?.id !== pollId || poll.status !== 'open') throw new PollError(409, 'Esta votação já não está aberta.');
+    if (poll.mode !== 'individual') throw new PollError(409, 'Nesta votação, a organização regista um voto por mesa.');
 
     const option = db.select({ id: pollOptions.id }).from(pollOptions)
       .where(and(eq(pollOptions.pollId, pollId), eq(pollOptions.id, optionId))).get();
@@ -248,6 +274,27 @@ export function recordPollVote(eventId: number, token: unknown, pollId: number, 
     }
 
     db.insert(pollVotes).values({ pollId, optionId, guestId: voter.id, votedAt: new Date().toISOString() }).run();
+    bumpScreen(db, eventId);
+  }, { behavior: 'immediate' });
+}
+
+export function recordTableVote(eventId: number, pollId: number, tableId: number, optionId: number) {
+  const db = getDb();
+  db.transaction(() => {
+    const poll = activePoll(db, eventId);
+    if (poll?.id !== pollId || poll.mode !== 'tables' || poll.status !== 'open') {
+      throw new PollError(409, 'Esta votação por mesas já não está aberta.');
+    }
+    const table = db.select({ id: guestTables.id }).from(guestTables)
+      .where(and(eq(guestTables.eventId, eventId), eq(guestTables.id, tableId))).get();
+    if (!table) throw new PollError(404, 'Mesa não encontrada.');
+    const option = db.select({ id: pollOptions.id }).from(pollOptions)
+      .where(and(eq(pollOptions.pollId, pollId), eq(pollOptions.id, optionId))).get();
+    if (!option) throw new PollError(400, 'Opção inválida para esta votação.');
+
+    const votedAt = new Date().toISOString();
+    db.insert(tableVotes).values({ pollId, tableId, optionId, votedAt })
+      .onConflictDoUpdate({ target: [tableVotes.pollId, tableVotes.tableId], set: { optionId, votedAt } }).run();
     bumpScreen(db, eventId);
   }, { behavior: 'immediate' });
 }
