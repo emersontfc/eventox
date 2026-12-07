@@ -9,6 +9,7 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import QRCode from 'qrcode';
+import { rankGuestNames } from '../lib/guest-name-search';
 import { useLiveRefresh } from '../hooks/use-live-refresh';
 import { canOpenMcPanel, hasPermission } from '../lib/permissions';
 import Hospitality from './Hospitality';
@@ -313,11 +314,10 @@ export default function AdminDashboard({
     setTableModal(null);
   };
 
-  const filtered = useMemo(() => data.guests.filter(g =>
-    g.name.toLowerCase().includes(query.toLowerCase()) &&
+  const filtered = useMemo(() => rankGuestNames(data.guests.filter(g =>
     (!tableFilter || g.tableId === tableFilter) &&
     (statusFilter === 'todos' || g.status === statusFilter)
-  ).sort((a, b) => a.tableId - b.tableId || a.seat - b.seat), [data.guests, query, tableFilter, statusFilter]);
+  ), query), [data.guests, query, tableFilter, statusFilter]);
 
   const yes = data.guests.filter(g => ['confirmado', 'presente'].includes(g.status)).length;
   const pending = data.guests.filter(g => g.status === 'pendente').length;

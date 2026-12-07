@@ -148,7 +148,7 @@ export const storage = {
     fs.writeFileSync(filePath, buffer);
   },
 
-  async delete(key: string): Promise<void> {
+  async delete(key: string, options?: { strict: boolean }): Promise<void> {
     // 1. S3 / R2 Mode
     if (isS3Configured()) {
       const s3Context = await getS3();
@@ -158,6 +158,7 @@ export const storage = {
           await client.send(new s3.DeleteObjectCommand({ Bucket: bucket, Key: key }));
         } catch (err) {
           console.warn("[storage S3 delete error]:", err);
+          if (options?.strict) throw err;
         }
         return;
       }
@@ -171,6 +172,7 @@ export const storage = {
       }
     } catch (err) {
       console.warn("[storage local delete error]:", err);
+      if (options?.strict) throw err;
     }
   },
 };

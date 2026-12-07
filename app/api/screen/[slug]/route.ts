@@ -13,6 +13,7 @@ import { readActiveProjection } from '@/lib/projection-server';
 import { getScreenLivePoll } from '@/lib/live-voting-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
+import { recoverCameraScene } from '@/lib/live-camera-server';
 import { readLiveSlides } from '@/lib/studio-slides-server';
 
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .where(and(eq(screenScenes.eventId, event.id), eq(screenScenes.isActive, true)))
       .orderBy(asc(screenScenes.position), asc(screenScenes.id));
 
-    if (!previewOnly) settings = advanceScreenIfDue(db, settings, scenes);
+    if (!previewOnly) settings = advanceScreenIfDue(db, recoverCameraScene(settings), scenes);
 
     // 3. Active / Recent broadcast message
     const [activeMessage] = await db

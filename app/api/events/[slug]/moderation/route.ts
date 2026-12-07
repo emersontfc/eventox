@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getDb } from '../../../../../db';
-import { galleryMedia, guestbookMessages } from '../../../../../db/schema';
+import { galleryMedia, guestbookMessages, screenSettings } from '../../../../../db/schema';
 import { getEventMembershipContext, logAuditAction } from '../../../../../lib/auth';
+import { guestbookPhotoKey, guestbookPhotoToken } from '@/lib/guestbook';
+import { removeProjectionSources } from '@/lib/projection-server';
+import { storage } from '@/lib/storage';
 import { hasPermission } from '../../../../../lib/permissions';
 
 export const dynamic = 'force-dynamic';
@@ -42,8 +45,8 @@ export async function PATCH(request: Request, context: Context) {
   const ids = selected.filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0);
   if ((kind !== 'photos' && kind !== 'messages') ||
       !ids.length || ids.length > 50 || selected.length !== ids.length ||
-      (action !== 'approve' && action !== 'hide' && action !== 'feature' && action !== 'unfeature') ||
-      (ids.length > 1 && action !== 'approve' && action !== 'hide')) {
+      (action !== 'approve' && action !== 'hide' && action !== 'feature' && action !== 'unfeature' && action !== 'delete') ||
+      (ids.length > 1 && action !== 'approve' && action !== 'hide' && action !== 'delete')) {
     return NextResponse.json({ error: 'Seleção ou ação inválida.' }, { status: 400 });
   }
 
@@ -52,8 +55,46 @@ export async function PATCH(request: Request, context: Context) {
     status: action === 'hide' ? 'rejeitado' : 'aprovado',
     ...(action !== 'approve' ? { featured: action === 'feature' } : {}),
   };
-  const table = kind === 'photos' ? galleryMedia : guestbookMessages;
+  const eventId = access.event.id;
   const db = getDb();
+  if (action === 'delete') {
+    const keys: string[] | null = db.transaction((tx: typeof db): string[] | null => {
+      const table = kind === 'photos' ? galleryMedia : guestbookMessages;
+      const selection = and(eq(table.eventId, eventId), inArray(table.id, ids));
+      const file = kind === 'photos' ? galleryMedia.key : guestbookMessages.photoUrl;
+      const targets: { file: string | null }[] = tx.select({ file }).from(table).where(selection).all();
+      if (targets.length !== ids.length) return null;
+      tx.delete(table).where(selection).run();
+      removeProjectionSources(tx, eventId, kind, ids);
+      tx.update(screenSettings).set({ version: sql`${screenSettings.version} + 1` })
+        .where(eq(screenSettings.eventId, eventId)).run();
+
+      return targets.flatMap(({ file: stored }) => {
+        if (!stored) return [];
+        if (kind === 'photos') return [stored];
+        const token = guestbookPhotoToken(access.event.slug, stored);
+        if (!token || tx.select({ id: guestbookMessages.id }).from(guestbookMessages)
+          .where(eq(guestbookMessages.photoUrl, stored)).get()) return [];
+        return [guestbookPhotoKey(eventId, token)];
+      });
+    }, { behavior: 'immediate' });
+
+    if (!keys) return NextResponse.json({ error: 'Um dos itens já não está disponível neste evento.' }, { status: 404 });
+    const cleanup = await Promise.allSettled(keys.map(key => storage.delete(key, { strict: true })));
+    const pendingCleanup = cleanup.some(result => result.status === 'rejected');
+    await logAuditAction({
+      eventId, userId, userName: access.user.name, action: 'moderation:delete',
+      entity: kind === 'photos' ? 'gallery' : 'guestbook',
+      entityId: ids.length === 1 ? ids[0] : undefined,
+      details: { ids, pendingCleanup },
+    });
+    return NextResponse.json({
+      ids,
+      ...(pendingCleanup ? { warning: 'O conteúdo saiu do painel e do convite, mas houve uma falha ao apagar um ficheiro.' } : {}),
+    });
+  }
+
+  const table = kind === 'photos' ? galleryMedia : guestbookMessages;
   const updated = db.transaction((tx: typeof db) => {
     const selection = and(eq(table.eventId, access.event.id), inArray(table.id, ids));
     const found = tx.select({ id: table.id }).from(table).where(selection).all();

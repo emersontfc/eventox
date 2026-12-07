@@ -3,6 +3,7 @@ import { events, screenSettings, screenMessages, gameSessions, galleryMedia, set
 import { eq, and, desc } from 'drizzle-orm';
 import { programKey } from '@/lib/event-program-server';
 import { readActiveProjection } from '@/lib/projection-server';
+import { recoverCameraScene } from '@/lib/live-camera-server';
 import { advanceScreenIfDue } from '@/lib/screen-scene-server';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
             .where(eq(screenSettings.eventId, event.id))
             .limit(1);
 
-          if (settings) settings = advanceScreenIfDue(db, settings);
+          if (settings) settings = advanceScreenIfDue(db, recoverCameraScene(settings));
 
           const [latestMsg] = await db
             .select()

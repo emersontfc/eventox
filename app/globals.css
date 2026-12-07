@@ -4809,3 +4809,27 @@ button.menu-inventory-visibility:hover {
 @media (max-width: 730px) {
   .guest-invites-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+.guest-name-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.guest-name-suggestions button {
+  min-height: 38px;
+  border: 1px solid #d0adb9;
+  border-radius: 8px;
+  background: #fff7fa;
+  color: #52223a;
+  padding: 5px 10px;
+  font-weight: 600;
+}
+.guest-name-suggestions button:hover { background: #f6e6ee; }
+
+button.search-result-item {
+  width: 100%;
+  text-align: left;
+}

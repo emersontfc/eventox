@@ -1,3 +1,5 @@
+import { liveCameraScene } from './live-camera';
+
 export const galaScenes = [
   {
     id: 'gala_entrada',
@@ -64,7 +66,7 @@ export function getGalaScene(id: string | null | undefined) {
 }
 
 export function isManualScreenScene(id: string | null | undefined) {
-  return id === 'quiz' || id === 'slides' || id === 'wordcloud' || id === 'poll' || !!getGalaScene(id);
+  return id === liveCameraScene || id === 'quiz' || id === 'slides' || id === 'wordcloud' || id === 'poll' || !!getGalaScene(id);
 }
 
 export function galaSceneMessage(scene: GalaScene, hostName: string) {

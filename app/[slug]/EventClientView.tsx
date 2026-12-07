@@ -98,6 +98,7 @@ export default function EventClientView({
 
   // Search & RSVP state
   const [searchQuery, setSearchQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [lastSearch, setLastSearch] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<GuestSearchResult[]>([]);
@@ -257,10 +258,28 @@ export default function EventClientView({
 
   useLiveRefresh(activeTab === 'menu', refreshMenu);
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
     const name = searchQuery.trim();
+    if (activeTab !== 'seating' || searching || lastSearch === name || (name.match(/\p{L}/gu)?.length ?? 0) < 3) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/events/${encodeURIComponent(event.slug)}`, {
+          method: 'POST', cache: 'no-store', signal: controller.signal,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'guest-search', name, suggest: true }),
+        });
+        if (!response.ok) return;
+        const data = await response.json() as { results: string[] };
+        if (!controller.signal.aborted) setSuggestions([...new Set(data.results)]);
+      } catch {}
+    }, 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [activeTab, event.slug, lastSearch, searchQuery, searching]);
+
+  async function runGuestSearch(name: string) {
     if (name.length < 2 || searching || rsvpLoading || selfRegLoading) return;
+    setSuggestions([]);
     setSearching(true);
     setSelectedGuestId(null);
     setRsvpMessage('');
@@ -272,7 +291,12 @@ export default function EventClientView({
     } finally {
       setSearching(false);
     }
-  };
+  }
+
+  function handleSearch(e: React.FormEvent) {
+    e.preventDefault();
+    void runGuestSearch(searchQuery.trim());
+  }
 
   // Handle RSVP confirmation or decline
   const handleRsvp = async (status: 'confirmado' | 'recusado') => {
@@ -614,7 +638,15 @@ export default function EventClientView({
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={e => {
+                    setSearchQuery(e.target.value);
+                    setSuggestions([]);
+                    setLastSearch('');
+                    setSearchResults([]);
+                    setSelectedGuestId(null);
+                  }}
+                  aria-label="Nome do convidado"
+                  disabled={searching}
                   placeholder="Digita o teu nome ou apelido (ex.: Carlos Mondlane)..."
                   required
                 />
@@ -624,12 +656,23 @@ export default function EventClientView({
               </button>
             </form>
 
+            {suggestions.length > 0 && (
+              <ul className="guest-name-suggestions" aria-label="Sugestões de nomes">
+                {suggestions.map(name => (
+                  <li key={name}><button type="button" onClick={() => {
+                    setSearchQuery(name);
+                    void runGuestSearch(name);
+                  }}>{name}</button></li>
+                ))}
+              </ul>
+            )}
+
             {/* Search results list */}
             {searchResults.length > 0 && !selectedGuest && (
               <div className="search-results-list">
                 <p className="results-count">Encontrámos {searchResults.length} resultado(s):</p>
                 {searchResults.map((guest) => (
-                  <div
+                  <button type="button"
                     key={guest.id}
                     className="search-result-item"
                     onClick={() => {
@@ -637,16 +680,16 @@ export default function EventClientView({
                       setRsvpMessage('');
                     }}
                   >
-                    <div>
+                    <span>
                       <strong>{guest.name}</strong>
                       <small>
                         {guest.tableName} · Lugar #{String(guest.seat).padStart(2, '0')}
                       </small>
-                    </div>
+                    </span>
                     <span className={`status-badge ${guest.status}`}>
                       {guestStatuses[guest.status] ?? guest.status}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

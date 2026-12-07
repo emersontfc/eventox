@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Images, MessageSquareText, MonitorUp, RefreshCw } from 'lucide-react';
+import { Check, Images, MessageSquareText, MonitorUp, RefreshCw, Trash2 } from 'lucide-react';
 import { safeGuestbookPhoto } from '../lib/guestbook';
 import './EventModeration.css';
 
@@ -10,7 +10,7 @@ type Entry = {
   featured: boolean; mime?: string; photoUrl?: string | null;
 };
 type Queue = { photos: Entry[]; messages: Entry[] };
-type Action = 'approve' | 'hide' | 'feature' | 'unfeature';
+type Action = 'approve' | 'hide' | 'feature' | 'unfeature' | 'delete';
 const labels: Record<string, string> = { pendente: 'Pendente', aprovado: 'Publicado', rejeitado: 'Oculto' };
 const pageSize = 24;
 
@@ -83,7 +83,8 @@ export default function EventModeration({ slug }: { slug: string }) {
         const failure = await response.json().catch(() => null) as { error?: string } | null;
         throw new Error(failure?.error || 'Não foi possível concluir a ação.');
       }
-      setNotice(success);
+      const result = await response.json().catch(() => null) as { warning?: string } | null;
+      setNotice(result?.warning || success);
       setSelection([]);
       await refresh();
     } catch (failure) {
@@ -96,9 +97,14 @@ export default function EventModeration({ slug }: { slug: string }) {
   function moderate(ids: number[], action: Action) {
     const feedback = {
       approve: 'Publicado no convite.', hide: 'Conteúdo ocultado.',
-      feature: 'Destaque atualizado.', unfeature: 'Destaque removido.',
+      feature: 'Destaque atualizado.', unfeature: 'Destaque removido.', delete: 'Conteúdo eliminado.'
     };
     return act('moderation', 'PATCH', { ids, kind, action }, feedback[action]);
+  }
+
+  function remove(ids: number[]) {
+    const subject = ids.length === 1 ? 'este envio' : `estes ${ids.length} envios`;
+    if (window.confirm(`Eliminar definitivamente ${subject}?`)) void moderate(ids, 'delete');
   }
 
   const entries = queue?.[kind].filter(item => filter === 'todos' || item.status === filter) ?? [];
@@ -151,6 +157,7 @@ export default function EventModeration({ slug }: { slug: string }) {
               <span aria-live="polite">{selected.length} selecionados</span>
               <button type="button" className="primary" disabled={busy} onClick={() => void moderate(selected, 'approve')}>Publicar seleção</button>
               <button type="button" className="outline" disabled={busy} onClick={() => void moderate(selected, 'hide')}>Ocultar seleção</button>
+              <button type="button" className="outline moderation-delete" disabled={busy} onClick={() => remove(selected)}>Eliminar seleção</button>
             </>
           )}
         </div>
@@ -180,6 +187,8 @@ export default function EventModeration({ slug }: { slug: string }) {
                 <button type="button" className="primary" disabled={busy} onClick={() => void moderate([item.id], 'approve')}>Publicar no convite</button>}
               {item.status !== 'rejeitado' &&
                 <button type="button" className="outline" disabled={busy} onClick={() => void moderate([item.id], 'hide')}>Ocultar</button>}
+              <button type="button" className="outline moderation-delete" disabled={busy} onClick={() => remove([item.id])}
+                aria-label={`Eliminar ${item.title}`}><Trash2 size={16} aria-hidden="true" /> Eliminar</button>
               {item.status === 'aprovado' && (
                 <>
                   <button type="button" className="outline" disabled={busy} onClick={() => void moderate([item.id], item.featured ? 'unfeature' : 'feature')}>

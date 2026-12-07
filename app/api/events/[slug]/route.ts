@@ -1,3 +1,4 @@
+import { rankGuestNames } from '@/lib/guest-name-search';
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../db';
 import { events, guestTables, guests, menuItems, playlist, galleryMedia, guestbookMessages, guestInvitations, settings } from '../../../../db/schema';
@@ -127,6 +128,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       action?: string;
       guestId?: number;
       name?: string;
+      suggest?: boolean;
       phone?: string;
       status?: string;
       notes?: string;
@@ -140,8 +142,9 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
     // 1. Search for guest
     if (action === 'guest-search') {
-      const q = String(body.name || '').trim().toLowerCase();
-      if (!q || q.length < 2) {
+      const q = String(body.name || '').trim().slice(0, 120);
+      const suggest = body.suggest === true;
+      if ((q.match(/\p{L}/gu)?.length ?? 0) < (suggest ? 3 : 2)) {
         return NextResponse.json({ results: [] });
       }
 
@@ -158,7 +161,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           or(eq(guestInvitations.guestId, guests.id), eq(guestInvitations.companionId, guests.id)),
         )))));
 
-      const filtered = matches.filter((g: any) => g.name.toLowerCase().includes(q));
+      const filtered = rankGuestNames<{ id: number; name: string; tableId: number; seat: number; status: string; notes: string }>(matches, q);
+      if (suggest) {
+        return NextResponse.json({ results: filtered.slice(0, 6).map(({ name }) => name) }, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
       const tables = await db.select().from(guestTables).where(eq(guestTables.eventId, event.id));
       const tableMap = Object.fromEntries(tables.map((t: any) => [t.id, t.name]));
 

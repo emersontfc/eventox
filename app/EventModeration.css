@@ -29,3 +29,8 @@
   height: 18px;
   accent-color: #62263b;
 }
+
+.event-moderation .moderation-delete {
+  color: #a01d40;
+  border-color: #dbadc1;
+}

@@ -6,11 +6,13 @@ import {
   CheckCircle2, Clock, Send, Palette, Sparkles, Volume2, Shield,
   Eye, X, Check, Users, MessageSquare, Radio, Maximize2,
   Trophy, HelpCircle, BarChart3, CalendarDays, Cloud, Flame, Plus, ChevronRight,
-  ChevronLeft, Award, ThumbsUp, ArrowRight, Music, AlertCircle, Copy, Film
+  ChevronLeft, Award, ThumbsUp, ArrowRight, Music, AlertCircle, Copy, Film, Video
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import ProjectionQueue from './ProjectionQueue';
 import LiveProgramControl from './LiveProgramControl';
+import CameraStudioPanel from './CameraStudioPanel';
+import { liveCameraScene } from '@/lib/live-camera';
 import StudioSlidesPanel from './StudioSlidesPanel';
 import PollOperatorPanel from './PollOperatorPanel';
 import QuizQuestionEditor from './QuizQuestionEditor';
@@ -77,7 +79,7 @@ const sceneLibrary = [
   { id: 'gratitude', title: 'Agradecimento e encerramento', desc: 'Mensagem de despedida aos convidados', duration: 15, icon: '✦' },
 ];
 
-const sceneTitle = (id: string) => id === 'slides' ? 'Slides' : sceneLibrary.find(scene => scene.id === id)?.title || id.replaceAll('_', ' ');
+const sceneTitle = (id: string) => id === liveCameraScene ? 'Câmara Live' : id === 'slides' ? 'Slides' : sceneLibrary.find(scene => scene.id === id)?.title || id.replaceAll('_', ' ');
 
 async function studioRequest(url: string, init: RequestInit) {
   const response = await fetch(url, init);
@@ -111,7 +113,7 @@ function StudioMonitor({ slug, title, sceneId }: { slug: string; title: string; 
 }
 
 export default function LiveStudioDashboard({ slug }: { slug: string }) {
-  const [activeTab, setActiveTab] = useState<'monitor' | 'projection' | 'program' | 'polls' | 'slides' | 'games' | 'interactions' | 'messages'>('monitor');
+  const [activeTab, setActiveTab] = useState<'monitor' | 'projection' | 'program' | 'polls' | 'slides' | 'camera' | 'games' | 'interactions' | 'messages'>('monitor');
   const [wordEntries, setWordEntries] = useState<WordCloudEntry[] | null>(null);
   const [wordCloudError, setWordCloudError] = useState('');
   const [moderatingWord, setModeratingWord] = useState<number | null>(null);
@@ -929,6 +931,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           { id: 'projection', label: 'Projeção', icon: Eye },
           { id: 'program', label: 'Roteiro de palco', icon: CalendarDays },
           { id: 'slides', label: 'Slides', icon: Film },
+          { id: 'camera', label: 'Câmara Live', icon: Video },
           { id: 'polls', label: 'Votações', icon: BarChart3 },
           { id: 'games', label: 'Quiz Live', icon: Trophy, count: activeSession ? 'Ativo' : '' },
           { id: 'interactions', label: 'Nuvem de Palavras', icon: Cloud },
@@ -1023,6 +1026,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
 
       {activeTab === 'projection' && <ProjectionQueue slug={slug} />}
       {activeTab === 'program' && <LiveProgramControl slug={slug} />}
+      <div hidden={activeTab !== 'camera'}><CameraStudioPanel slug={slug} /></div>
       {activeTab === 'slides' && <StudioSlidesPanel slug={slug} />}
       {activeTab === 'polls' && <PollOperatorPanel slug={slug} />}
 

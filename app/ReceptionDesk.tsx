@@ -1,5 +1,6 @@
 'use client';
 
+import { rankGuestNames } from '../lib/guest-name-search';
 import { useState } from 'react';
 import { CheckCircle2, Search, UserCheck, X } from 'lucide-react';
 
@@ -12,8 +13,6 @@ const statusLabels: Record<string, string> = {
   recusado: 'Não comparece',
   presente: 'Entrada registada',
 };
-
-const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt').trim();
 
 export default function ReceptionDesk<T extends Guest>({ guests, tables, loading, onCheckIn }: {
   guests: T[];
@@ -28,11 +27,9 @@ export default function ReceptionDesk<T extends Guest>({ guests, tables, loading
 
   const arrived = guests.filter(guest => guest.status === 'presente').length;
   const expected = guests.filter(guest => ['confirmado', 'pendente'].includes(guest.status)).length;
-  const tokens = normalize(query).split(/\s+/).filter(Boolean);
-  const results = guests.filter(guest =>
-    tokens.every(token => normalize(guest.name).includes(token)) &&
-    (filter === 'todos' || (filter === 'presente' ? guest.status === 'presente' : ['confirmado', 'pendente'].includes(guest.status)))
-  ).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+  const results = rankGuestNames(guests.filter(guest =>
+    filter === 'todos' || (filter === 'presente' ? guest.status === 'presente' : ['confirmado', 'pendente'].includes(guest.status))
+  ), query);
 
   async function checkIn(guest: T) {
     setProcessing(guest.id);
