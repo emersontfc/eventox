@@ -1,0 +1,131 @@
+.enter {
+  animation: dissolve var(--enter-duration) cubic-bezier(.22, .65, .26, 1) both;
+}
+
+.enter[data-transition="reveal"] { animation-name: reveal; }
+.enter[data-transition="focus"] { animation-name: focus; }
+.enter[data-transition="pullback"] { animation-name: pullback; }
+.enter[data-transition="rack"] { animation-name: rack; }
+.enter[data-transition="silver"] { animation-name: silver; }
+.enter[data-transition="driftleft"] { animation-name: driftLeft; }
+.enter[data-transition="driftright"] { animation-name: driftRight; }
+.enter[data-transition="drop"] { animation-name: drop; }
+.enter[data-transition="pushleft"] { animation-name: pushLeft; }
+.enter[data-transition="pushright"] { animation-name: pushRight; }
+.enter[data-transition="roll"] { animation-name: roll; }
+.enter[data-transition="shutterdown"] { animation-name: shutterDown; }
+.enter[data-transition="shutterup"] { animation-name: shutterUp; }
+.enter[data-transition="diagonal"] { animation-name: diagonal; }
+.enter[data-transition="doors"] { animation-name: doors; }
+.enter[data-transition="letterbox"] { animation-name: letterbox; }
+.enter[data-transition="corner"] { animation-name: corner; }
+.enter[data-transition="iris"] { animation-name: iris; }
+.enter[data-transition="diamond"] { animation-name: diamond; }
+.enter[data-transition="aperture"] { animation-name: aperture; }
+.enter[data-transition="card"] { animation-name: card; }
+.enter[data-transition="tilt"] { animation-name: tilt; }
+.enter[data-transition="projector"] { animation-name: projector; }
+
+@keyframes dissolve {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(6%); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes focus {
+  from { opacity: 0; transform: scale(.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes pullback {
+  from { opacity: 0; transform: scale(1.15); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes rack {
+  from { opacity: 0; filter: blur(clamp(4px, 1.3cqw, 16px)); }
+  to { opacity: 1; filter: blur(0); }
+}
+@keyframes silver {
+  from { opacity: 0; filter: grayscale(1); }
+  29% { opacity: 1; filter: grayscale(.9); }
+  to { opacity: 1; filter: grayscale(0); }
+}
+@keyframes driftLeft {
+  from { opacity: 0; transform: translateX(12%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes driftRight {
+  from { opacity: 0; transform: translateX(-12%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes drop {
+  from { opacity: 0; transform: translateY(-14%); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pushLeft {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes pushRight {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+@keyframes roll {
+  from { transform: scale(1.12) rotate(-6deg); opacity: 0; }
+  to { transform: scale(1) rotate(0); opacity: 1; }
+}
+@keyframes shutterDown {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes shutterUp {
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes diagonal {
+  from { clip-path: polygon(0 0, 0 0, 0 0, 0 0, 0 0); }
+  50% { clip-path: polygon(0 0, 94% 0, 94% 0, 0 100%, 0 100%); }
+  to { clip-path: polygon(0 0, 100% 0, 100% 100%, 100% 100%, 0 100%); }
+}
+@keyframes doors {
+  from { clip-path: inset(0 50%); }
+  to { clip-path: inset(0); }
+}
+@keyframes letterbox {
+  from { clip-path: inset(50% 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes corner {
+  from { clip-path: inset(100% 0 0 100%); }
+  to { clip-path: inset(0); }
+}
+@keyframes iris {
+  from { clip-path: circle(0% at 50% 50%); }
+  to { clip-path: circle(80% at 50% 50%); }
+}
+@keyframes diamond {
+  from { clip-path: polygon(50% 50%, 50% 50%, 50% 50%, 50% 50%); }
+  to { clip-path: polygon(50% -60%, 160% 50%, 50% 160%, -60% 50%); }
+}
+@keyframes aperture {
+  from { clip-path: polygon(46% 41%, 54% 41%, 57% 46%, 57% 54%, 54% 59%, 46% 59%, 43% 54%, 43% 46%); opacity: .35; }
+  to { clip-path: polygon(-8% -15%, 108% -15%, 120% -4%, 120% 104%, 108% 115%, -8% 115%, -20% 104%, -20% -4%); opacity: 1; }
+}
+@keyframes card {
+  from { opacity: 0; transform: perspective(110cqw) rotateY(-68deg); }
+  to { opacity: 1; transform: perspective(110cqw) rotateY(0); }
+}
+@keyframes tilt {
+  from { opacity: 0; transform: perspective(110cqw) rotateX(55deg) translateY(8%); }
+  to { opacity: 1; transform: perspective(110cqw) rotateX(0) translateY(0); }
+}
+@keyframes projector {
+  from { opacity: 0; filter: brightness(.38) sepia(.65); clip-path: inset(0 86% 0 0 round 24%); }
+  53% { opacity: .9; filter: brightness(.77) sepia(.35); clip-path: inset(0 18% 0 0 round 8%); }
+  to { opacity: 1; filter: brightness(1) sepia(0); clip-path: inset(0 round 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enter[data-transition] { animation: none; }
+}

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Film, ImagePlus, Play, Plus, Save, Square, Trash2 } from 'lucide-react';
 import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import {
-  slideLayouts, slideLimit, slidePalettes, slidePhotoUrl, slideTransitions,
+  slideFrames, slideLayouts, slideLimit, slidePalettes, slidePhotoUrl, slideTransitions, transitionGroups,
   type LiveSlides, type SlidePhoto, type StudioSlide,
 } from '@/lib/studio-slides';
 import { CinemaPlayback, CinemaSlide } from './CinemaSlide';
@@ -21,6 +21,7 @@ export default function StudioSlidesPanel({ slug }: { slug: string }) {
   const [revision, setRevision] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [auto, setAuto] = useState(true);
+  const [previewRun, setPreviewRun] = useState(0);
   const [rehearsal, setRehearsal] = useState<LiveSlides | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -75,7 +76,7 @@ export default function StudioSlidesPanel({ slug }: { slug: string }) {
 
   function addSlide() {
     const id = crypto.getRandomValues(new Uint32Array(3)).join('-');
-    changeDraft([...slides, { id, layout: 'portrait', palette: 'midnight', transition: 'dissolve',
+    changeDraft([...slides, { id, layout: 'portrait', palette: 'midnight', transition: 'dissolve', frame: 'classic',
       photos: [], fit: 'contain', title: '', caption: '', duration: 7 }]);
     setSelectedId(id);
   }
@@ -196,11 +197,14 @@ export default function StudioSlidesPanel({ slug }: { slug: string }) {
             <div className={styles.left}>
               <div className={styles.preview} aria-label="Prévia dos slides">
                 {rehearsal ? <CinemaPlayback slug={slug} show={rehearsal} timestamp={rehearsal.startedAt} /> :
-                  selected ? <CinemaSlide key={`${selected.id}:${selected.transition}`} slug={slug} slide={selected} /> :
+                  selected ? <CinemaSlide key={`${selected.id}:${selected.transition}:${previewRun}`} slug={slug} slide={selected} /> :
                     <div className={styles.empty}><Film size={30} aria-hidden="true" /><p>Adiciona um slide para começar.</p></div>}
               </div>
               <div className={styles.toolbar}>
                 <button data-primary type="button" disabled={busy || slides.length >= slideLimit} onClick={addSlide}><Plus size={16} /> Adicionar slide</button>
+                {selected && !rehearsal && <button type="button" onClick={() => setPreviewRun(run => run + 1)}>
+                  Testar transição
+                </button>}
                 {selected && <button type="button" onClick={() => rehearsal ? setRehearsal(null) : startRehearsal()}>
                   {rehearsal ? 'Parar prévia' : 'Reproduzir prévia'}
                 </button>}
@@ -233,7 +237,16 @@ export default function StudioSlidesPanel({ slug }: { slug: string }) {
                       {Object.entries(slidePalettes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
                     <label>Transição<select aria-label="Transição" value={selected.transition} onChange={event => edit({ transition: event.target.value as StudioSlide['transition'] })}>
-                      {Object.entries(slideTransitions).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                      {transitionGroups.map(group => (
+                        <optgroup key={group} label={group}>
+                          {Object.entries(slideTransitions).filter(([, transition]) => transition.group === group)
+                            .map(([id, transition]) => <option key={id} value={id}>{transition.label}</option>)}
+                        </optgroup>
+                      ))}
+                    </select></label>
+                    <label>Moldura<select aria-label="Moldura" value={selected.frame ?? 'classic'}
+                      onChange={event => edit({ frame: event.target.value as StudioSlide['frame'] })}>
+                      {Object.entries(slideFrames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
                     <label>Enquadramento<select aria-label="Enquadramento" value={selected.fit} onChange={event =>
                       edit({ fit: event.target.value === 'contain' ? 'contain' : 'cover' })}>

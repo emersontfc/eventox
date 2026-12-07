@@ -1,14 +1,18 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useState } from 'react';
-import { liveSlideIndex, slidePhotoUrl, type LiveSlides, type StudioSlide } from '@/lib/studio-slides';
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { liveSlideIndex, slidePhotoUrl, slideTransitions, type LiveSlides, type StudioSlide } from '@/lib/studio-slides';
 import styles from './cinema-slide.module.css';
+import motion from './cinema-transitions.module.css';
 
-export function CinemaSlide({ slug, slide }: { slug: string; slide: StudioSlide }) {
+export function CinemaSlide({ slug, slide, still = false }: { slug: string; slide: StudioSlide; still?: boolean }) {
   const hasCopy = !!(slide.title || slide.caption);
   return (
-    <article className={styles.slide} data-layout={slide.layout} data-palette={slide.palette}
-      data-transition={slide.transition} data-fit={slide.fit} data-compact={slide.title.length > 42 || slide.caption.length > 105} data-has-copy={hasCopy} data-has-photos={!!slide.photos.length}>
+    <article className={still ? styles.slide : `${styles.slide} ${motion.enter}`}
+      style={{ '--enter-duration': `${slideTransitions[slide.transition].ms}ms` } as CSSProperties}
+      data-layout={slide.layout} data-palette={slide.palette} data-frame={slide.frame ?? 'classic'}
+      data-transition={slide.transition} data-fit={slide.fit} data-compact={slide.title.length > 42 || slide.caption.length > 105}
+      data-has-copy={hasCopy} data-has-photos={!!slide.photos.length}>
       <div className={styles.compose}>
         {!!slide.photos.length && (
           <div className={styles.frames} data-count={slide.photos.length}>
@@ -43,6 +47,7 @@ export function CinemaPlayback({ slug, show, timestamp }: { slug: string; show: 
   const index = liveSlideIndex(show, Math.max(timestamp, clock));
   const key = `${show.startedAt}:${index}`;
   const slide = show.slides[index];
+  const duration = slideTransitions[slide.transition].ms;
   const [visible, setVisible] = useState({ key, slide });
   const [outgoing, setOutgoing] = useState<StudioSlide | null>(null);
 
@@ -54,18 +59,18 @@ export function CinemaPlayback({ slug, show, timestamp }: { slug: string; show: 
 
   useEffect(() => {
     if (!outgoing) return;
-    const timer = window.setTimeout(() => setOutgoing(null), 800);
+    const timer = window.setTimeout(() => setOutgoing(null), duration);
     return () => window.clearTimeout(timer);
-  }, [key, outgoing]);
+  }, [key, outgoing, duration]);
 
   return (
     <div className={styles.canvas}>
-      <CinemaSlide key={key} slug={slug} slide={slide} />
       {outgoing && (
         <div key={`out:${key}`} className={styles.outgoing} aria-hidden="true">
-          <CinemaSlide slug={slug} slide={outgoing} />
+          <CinemaSlide slug={slug} slide={outgoing} still />
         </div>
       )}
+      <CinemaSlide key={key} slug={slug} slide={slide} />
       {show.slides[index + 1]?.photos.map(id => (
         <link key={id} rel="preload" as="image" href={slidePhotoUrl(slug, id)} />
       ))}

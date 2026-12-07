@@ -5,7 +5,7 @@ import { getDb } from '@/db';
 import { screenSettings, settings } from '@/db/schema';
 import { clearActiveProjection } from '@/lib/projection-server';
 import {
-  liveSlideIndex, slideLayouts, slideLimit, slidePalettes, slideTransitions,
+  liveSlideIndex, slideFrames, slideLayouts, slideLimit, slidePalettes, slideTransitions,
   type LiveSlides, type SlidePhoto, type StudioSlide,
 } from '@/lib/studio-slides';
 
@@ -73,6 +73,7 @@ function validSlides(db: Db, eventId: number, input: unknown): StudioSlide[] {
       !Object.hasOwn(slideTransitions, slide.transition) || typeof slide.title !== 'string' || slide.title.length > 75 ||
       typeof slide.caption !== 'string' || slide.caption.length > 180 ||
       !Number.isInteger(slide.duration) || slide.duration < 4 || slide.duration > 25 ||
+      (slide.frame !== undefined && !Object.hasOwn(slideFrames, slide.frame)) ||
       (slide.fit !== 'cover' && slide.fit !== 'contain') ||
       !Array.isArray(slide.photos) || slide.photos.length > slideLayouts[slide.layout].slots ||
       slide.photos.some(photo => !Number.isSafeInteger(photo) || photo < 1) ||
@@ -80,7 +81,7 @@ function validSlides(db: Db, eventId: number, input: unknown): StudioSlide[] {
     ids.add(slide.id);
     slide.photos.forEach(id => photos.add(id));
     return {
-      id: slide.id, layout: slide.layout, palette: slide.palette, transition: slide.transition,
+      id: slide.id, layout: slide.layout, palette: slide.palette, transition: slide.transition, frame: slide.frame ?? 'classic',
       title: slide.title.trim(), caption: slide.caption.trim(), photos: slide.photos, fit: slide.fit, duration: slide.duration,
     };
   });
