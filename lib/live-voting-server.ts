@@ -5,7 +5,7 @@ import { getDb } from '../db';
 import { guestInvitations, guests, guestTables, screenSettings, settings } from '../db/schema';
 import { isGuestInvitationToken } from './guest-invitation-server';
 import { clearActiveProjection } from './projection-server';
-import type { GuestPoll, LivePoll, LivePollStatus, ManagedLivePoll, PollCommand, PollMode, TableBallot } from './live-voting';
+import type { GuestPoll, LivePoll, LivePollStatus, ManagedLivePoll, PollCommand, PollMode, TableBallot, TableGuestPoll, TableVotingAccess } from './live-voting';
 
 const polls = sqliteTable('live_polls', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -41,6 +41,11 @@ const tableVotes = sqliteTable('live_poll_table_votes', {
 }, table => [
   primaryKey({ columns: [table.pollId, table.tableId] }),
 ]);
+
+const tableAccess = sqliteTable('live_poll_table_access', {
+  tableId: integer('table_id').primaryKey(),
+  code: text('code').notNull(),
+});
 
 type PollRow = typeof polls.$inferSelect;
 type OptionRow = typeof pollOptions.$inferSelect;
@@ -112,6 +117,41 @@ export function getManagedLivePolls(eventId: number): ManagedLivePoll[] {
     ...(row.mode === 'tables' && row.status === 'open' && row.active
       ? { tableBallots: tableBallots(db, eventId, row.id) } : {}),
   }));
+}
+
+export function getTableVotingAccess(eventId: number): TableVotingAccess[] {
+  const db = getDb();
+  db.run(sql`
+    INSERT OR IGNORE INTO ${tableAccess} (table_id)
+    SELECT ${guestTables.id} FROM ${guestTables}
+    WHERE ${guestTables.eventId} = ${eventId}
+      AND NOT EXISTS (SELECT 1 FROM ${tableAccess} WHERE ${tableAccess.tableId} = ${guestTables.id})
+  `);
+  return db.select({ id: guestTables.id, name: guestTables.name, code: tableAccess.code })
+    .from(guestTables).innerJoin(tableAccess, eq(tableAccess.tableId, guestTables.id))
+    .where(eq(guestTables.eventId, eventId)).orderBy(asc(guestTables.id)).all();
+}
+
+function tableForCode(db: ReturnType<typeof getDb>, eventId: number, code: string): { id: number; name: string } {
+  const normalized = code.replace(/[ -]/g, '').toUpperCase();
+  const table = /^[A-F0-9]{10}$/.test(normalized) && db.select({ id: guestTables.id, name: guestTables.name })
+    .from(tableAccess).innerJoin(guestTables, eq(guestTables.id, tableAccess.tableId))
+    .where(and(eq(guestTables.eventId, eventId), eq(tableAccess.code, normalized))).get();
+  if (!table) throw new PollError(403, 'Código da mesa inválido. Confirma o código com a organização.');
+  return table;
+}
+
+export function getTableGuestPoll(eventId: number, code: string | null): TableGuestPoll {
+  const db = getDb();
+  const table = code === null ? null : tableForCode(db, eventId, code);
+  const active = activePoll(db, eventId);
+  const poll = active?.mode === 'tables' ? active : null;
+  const vote = poll && table ? db.select({ optionId: tableVotes.optionId }).from(tableVotes)
+    .where(and(eq(tableVotes.pollId, poll.id), eq(tableVotes.tableId, table.id))).get() : null;
+  return {
+    poll: poll ? toView(db, poll, poll.status === 'revealed') : null,
+    table: table ? { name: table.name, optionId: vote?.optionId ?? null } : null,
+  };
 }
 
 function tableBallots(db: ReturnType<typeof getDb>, eventId: number, pollId: number): TableBallot[] {
@@ -260,7 +300,7 @@ export function recordPollVote(eventId: number, token: unknown, pollId: number, 
     if (!voter) throw new PollError(403, 'Abre o teu convite pessoal para votar.');
     const poll = activePoll(db, eventId);
     if (poll?.id !== pollId || poll.status !== 'open') throw new PollError(409, 'Esta votação já não está aberta.');
-    if (poll.mode !== 'individual') throw new PollError(409, 'Nesta votação, a organização regista um voto por mesa.');
+    if (poll.mode !== 'individual') throw new PollError(409, 'Usa a página Votar para enviar um voto por mesa.');
 
     const option = db.select({ id: pollOptions.id }).from(pollOptions)
       .where(and(eq(pollOptions.pollId, pollId), eq(pollOptions.id, optionId))).get();
@@ -278,22 +318,35 @@ export function recordPollVote(eventId: number, token: unknown, pollId: number, 
   }, { behavior: 'immediate' });
 }
 
-export function recordTableVote(eventId: number, pollId: number, tableId: number, optionId: number) {
+export function recordTableVote(
+  eventId: number,
+  pollId: number,
+  optionId: number,
+  voter: { tableId: number } | { code: string },
+) {
   const db = getDb();
   db.transaction(() => {
     const poll = activePoll(db, eventId);
     if (poll?.id !== pollId || poll.mode !== 'tables' || poll.status !== 'open') {
       throw new PollError(409, 'Esta votação por mesas já não está aberta.');
     }
-    const table = db.select({ id: guestTables.id }).from(guestTables)
-      .where(and(eq(guestTables.eventId, eventId), eq(guestTables.id, tableId))).get();
+    const guest = 'code' in voter;
+    const table = guest ? tableForCode(db, eventId, voter.code) : db.select({ id: guestTables.id }).from(guestTables)
+      .where(and(eq(guestTables.eventId, eventId), eq(guestTables.id, voter.tableId))).get();
     if (!table) throw new PollError(404, 'Mesa não encontrada.');
     const option = db.select({ id: pollOptions.id }).from(pollOptions)
       .where(and(eq(pollOptions.pollId, pollId), eq(pollOptions.id, optionId))).get();
     if (!option) throw new PollError(400, 'Opção inválida para esta votação.');
 
+    if (guest) {
+      const previous = db.select({ optionId: tableVotes.optionId }).from(tableVotes)
+        .where(and(eq(tableVotes.pollId, pollId), eq(tableVotes.tableId, table.id))).get();
+      if (previous?.optionId === optionId) return;
+      if (previous) throw new PollError(409, 'Esta mesa já votou. Pede à organização se precisares de corrigir.');
+    }
+
     const votedAt = new Date().toISOString();
-    db.insert(tableVotes).values({ pollId, tableId, optionId, votedAt })
+    db.insert(tableVotes).values({ pollId, tableId: table.id, optionId, votedAt })
       .onConflictDoUpdate({ target: [tableVotes.pollId, tableVotes.tableId], set: { optionId, votedAt } }).run();
     bumpScreen(db, eventId);
   }, { behavior: 'immediate' });

@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { BarChart3, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
-import { pollOptionLetter, pollStatusLabels, type ManagedLivePoll, type PollCommand, type PollMode } from '@/lib/live-voting';
+import { BarChart3, Copy, ExternalLink, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
+import { pollOptionLetter, pollStatusLabels, tableVotePath, type ManagedLivePoll, type PollCommand, type PollMode, type TableVotingAccess } from '@/lib/live-voting';
 import './live-polls.css';
 
 type PollRequest =
@@ -16,6 +16,7 @@ const commandErrors = 'Não foi possível guardar a votação.';
 export default function PollOperatorPanel({ slug }: { slug: string }) {
   const endpoint = `/api/games/${encodeURIComponent(slug)}/polls`;
   const [polls, setPolls] = useState<ManagedLivePoll[] | null>(null);
+  const [tableAccess, setTableAccess] = useState<TableVotingAccess[] | null>(null);
   const [title, setTitle] = useState('');
   const [mode, setMode] = useState<PollMode>('tables');
   const [options, setOptions] = useState(['', '']);
@@ -42,9 +43,10 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
       try {
         const response = await fetch(`${endpoint}?manage=1`, { cache: 'no-store', signal: request.signal });
         if (!response.ok) throw new Error('Não foi possível carregar as votações.');
-        const data = await response.json() as { polls: ManagedLivePoll[] };
+        const data = await response.json() as { polls: ManagedLivePoll[]; tables: TableVotingAccess[] };
         if (id === requestId.current) {
           setPolls(data.polls);
+          setTableAccess(data.tables);
           setSyncError(false);
         }
       } catch {
@@ -119,13 +121,52 @@ export default function PollOperatorPanel({ slug }: { slug: string }) {
     }
   }
 
+  async function copyTableLink(code?: string) {
+    setError('');
+    setFeedback('');
+    const url = new URL(tableVotePath(slug), window.location.origin);
+    if (code) url.hash = new URLSearchParams({ mesa: code }).toString();
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setFeedback(code ? 'Link da mesa copiado.' : 'Link dos convidados copiado.');
+    } catch {
+      setError('Não foi possível copiar o link. Podes abrir a página e copiar o endereço.');
+    }
+  }
+
   return (
     <section className="live-poll-operator" aria-label="Gerir votações">
       <div className="live-poll-heading"><BarChart3 size={22} aria-hidden="true" /><h2>Votações</h2></div>
-      <p>Projeta a pergunta e abre a votação. Em «Por mesas», a organização regista uma resposta por mesa. Em «Individual», cada convidado vota pelo seu convite.</p>
+      <p>Projeta a pergunta e abre a votação. Em «Por mesas», uma pessoa por mesa pode votar pelo QR no projetor ou pelo link abaixo. Em «Individual», cada convidado vota pelo seu convite.</p>
       {error && <p className="live-poll-error" role="alert">{error}</p>}
       {syncError && <p className="live-poll-error" role="status">Não foi possível atualizar as votações.</p>}
       {feedback && <p className="live-poll-confirmed" role="status">{feedback}</p>}
+      <div className="live-poll-access">
+        <div className="live-poll-actions">
+          <a className="live-poll-primary" href={tableVotePath(slug)} target="_blank" rel="noreferrer">
+            <ExternalLink size={16} aria-hidden="true" /> Abrir página dos convidados
+          </a>
+          <button type="button" className="live-poll-secondary" onClick={() => void copyTableLink()}>
+            <Copy size={16} aria-hidden="true" /> Copiar link geral
+          </button>
+        </div>
+        <details>
+          <summary>Códigos e links das mesas</summary>
+          <p>Entrega o código ou envia o link privado a uma pessoa de cada mesa.</p>
+          {tableAccess === null && <p>A carregar códigos…</p>}
+          {tableAccess?.length === 0 && <p>Adiciona mesas ao evento para gerar os códigos.</p>}
+          <ul>
+            {tableAccess?.map(table => (
+              <li key={table.id}>
+                <strong>{table.name}</strong>
+                <code>{table.code.slice(0, 5)}-{table.code.slice(5)}</code>
+                <button type="button" className="live-poll-secondary" onClick={() => void copyTableLink(table.code)}
+                  aria-label={`Copiar link da ${table.name}`}>Copiar link</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
       <div className="live-poll-operator-layout">
         <form className="live-poll-operator-card" onSubmit={event => {
           event.preventDefault();

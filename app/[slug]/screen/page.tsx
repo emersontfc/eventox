@@ -2,7 +2,7 @@
 import type { ProgramItem } from '../../../lib/event-program';
 import type { ActiveProjection } from '@/lib/projection';
 import type { PublicLiveProgram } from '@/lib/live-program';
-import { pollOptionLetter, type LivePoll } from '@/lib/live-voting';
+import { pollOptionLetter, tableVotePath, type LivePoll } from '@/lib/live-voting';
 import { projectorFrame, PROJECTOR_HEARTBEAT_MS } from '@/lib/projector-status';
 import ProjectionPreview from '@/components/ProjectionPreview';
 import GalaStageScene from '@/components/GalaStageScene';
@@ -137,6 +137,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(false);
+  const [tableVoteQr, setTableVoteQr] = useState('');
   const [wordCloudQr, setWordCloudQr] = useState('');
   const [qrJoinDataUrl, setQrJoinDataUrl] = useState<string>('');
   const [liveQuoteIndex, setLiveQuoteIndex] = useState(0);
@@ -277,6 +278,17 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       .then(url => { if (current) setWordCloudQr(url); }).catch(() => {});
     return () => { current = false; setWordCloudQr(''); };
   }, [activeScene, slug]);
+
+  const showTableVoting = activeScene === 'poll' && screenData?.livePoll?.status === 'open' &&
+    screenData.livePoll.mode === 'tables';
+
+  useEffect(() => {
+    if (!slug || !showTableVoting) return;
+    let current = true;
+    QRCode.toDataURL(new URL(tableVotePath(slug), window.location.origin).href, { width: 500, margin: 4 })
+      .then(url => { if (current) setTableVoteQr(url); }).catch(() => {});
+    return () => { current = false; setTableVoteQr(''); };
+  }, [slug, showTableVoting]);
 
   const fetchScreenData = useCallback(async (currentSlug: string, stagedScene: string | null = null) => {
     if (!currentSlug) return;
@@ -972,23 +984,31 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
               <p className="screen-poll-instruction">
                 {livePoll.status === 'draft' ? 'A votação vai abrir em breve' :
                   livePoll.status === 'open' ? (livePoll.mode === 'tables'
-                    ? 'Escolham uma letra por mesa e comuniquem-na à organização.'
+                    ? 'Uma pessoa por mesa vota pelo QR.'
                     : 'Vota no teu convite digital') :
                     livePoll.status === 'closed' ? 'Votação encerrada' : 'Resultados da votação'}
               </p>
-              <ol className="screen-poll-options">
-                {livePoll.options.map((option, index) => (
-                  <li key={option.id} data-poll-result={livePoll.status === 'revealed' ? '' : undefined}>
-                    <span className="screen-poll-letter" aria-label={`Opção ${pollOptionLetter(index)}`}>{pollOptionLetter(index)}</span>
-                    <div className="screen-poll-answer">
-                      <strong>{option.label}</strong>
-                      {option.votes !== null && <span data-vote-count className="screen-poll-count">
-                        {option.votes} {livePoll.mode === 'tables' ? (option.votes === 1 ? 'mesa' : 'mesas') : (option.votes === 1 ? 'voto' : 'votos')}
-                      </span>}
-                    </div>
-                  </li>
-                ))}
-              </ol>
+              <div className="screen-poll-ballot" data-qr={showTableVoting}>
+                <ol className="screen-poll-options">
+                  {livePoll.options.map((option, index) => (
+                    <li key={option.id} data-poll-result={livePoll.status === 'revealed' ? '' : undefined}>
+                      <span className="screen-poll-letter" aria-label={`Opção ${pollOptionLetter(index)}`}>{pollOptionLetter(index)}</span>
+                      <div className="screen-poll-answer">
+                        <strong>{option.label}</strong>
+                        {option.votes !== null && <span data-vote-count className="screen-poll-count">
+                          {option.votes} {livePoll.mode === 'tables' ? (option.votes === 1 ? 'mesa' : 'mesas') : (option.votes === 1 ? 'voto' : 'votos')}
+                        </span>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                {showTableVoting && (
+                  <aside className="screen-poll-qr">
+                    {tableVoteQr && <img src={tableVoteQr} alt="QR para votar pela mesa" />}
+                    <a href={tableVotePath(slug)}>Abrir página de votação</a>
+                  </aside>
+                )}
+              </div>
             </section>
           )}
           {currentSceneType === 'poll' && !livePoll && (

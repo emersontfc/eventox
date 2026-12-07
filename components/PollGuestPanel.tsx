@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Vote } from 'lucide-react';
-import type { GuestPoll } from '@/lib/live-voting';
+import { tableVotePath, type GuestPoll } from '@/lib/live-voting';
 import './live-polls.css';
 
 export default function PollGuestPanel({ slug, token }: { slug: string; token?: string }) {
@@ -100,7 +100,7 @@ export default function PollGuestPanel({ slug, token }: { slug: string; token?: 
         <>
           <h3>{poll.title}</h3>
           {poll.status === 'open' && poll.mode === 'tables' &&
-            <p>Escolham uma resposta em conjunto na vossa mesa e comuniquem-na à organização.</p>}
+            <a className="live-poll-primary" href={tableVotePath(slug)}>Votar por mesa</a>}
           {poll.mode === 'individual' && token && voters.length === 0 && <p>O link do convite deixou de permitir votar.</p>}
           {voters.length > 1 && (
             <fieldset className="live-poll-voters">

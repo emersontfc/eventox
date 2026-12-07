@@ -270,3 +270,58 @@
 }
 
 .live-poll-table-votes label { margin: 0 0 4px; overflow-wrap: anywhere; }
+
+.table-vote-page {
+  min-height: 100dvh;
+  padding: clamp(18px, 6vw, 60px) 16px;
+  background: radial-gradient(ellipse at top, #354980, #101632 72%);
+}
+
+.table-vote-page > section {
+  width: min(100%, 35rem);
+  margin-inline: auto;
+}
+
+.table-vote-page h1 {
+  margin: 0;
+  font-size: clamp(1.45rem, 6vw, 2rem);
+  font-weight: 750;
+}
+
+.table-vote-code { display: grid; gap: 10px; margin-top: 14px; }
+.table-vote-code p { margin: 0; }
+.table-vote-code label { font-weight: 650; }
+.table-vote-code input {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--poll-border);
+  border-radius: 8px;
+  color: var(--poll-text);
+  background: var(--poll-field);
+  font: 1.15rem ui-monospace, monospace;
+  letter-spacing: .09em;
+}
+.table-vote-code button, .table-vote-question form > button { justify-content: center; width: 100%; }
+.table-vote-identity { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
+.table-vote-question { margin-top: 18px; border-top: 1px solid var(--poll-border); padding-top: 16px; }
+.table-vote-question h2 { margin: 0 0 8px; font-size: clamp(1.2rem, 5vw, 1.6rem); font-weight: 750; overflow-wrap: anywhere; }
+
+.live-poll-access {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 18px;
+}
+
+.live-poll-access details {
+  padding: 10px 12px;
+  border: 1px solid var(--poll-border);
+  border-radius: 8px;
+  background: var(--poll-surface);
+}
+
+.live-poll-access summary { cursor: pointer; font-weight: 650; }
+.live-poll-access ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.live-poll-access li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
+.live-poll-access li strong { min-width: 9rem; }
+.live-poll-access code { color: var(--poll-action); }

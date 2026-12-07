@@ -6,7 +6,7 @@ import { getEventMembershipContext } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 import type { PollCommand } from '@/lib/live-voting';
 import {
-  createLivePoll, getGuestPoll, getManagedLivePolls, manageLivePoll, PollError, recordPollVote, recordTableVote, updateLivePoll,
+  createLivePoll, getGuestPoll, getManagedLivePolls, getTableGuestPoll, getTableVotingAccess, manageLivePoll, PollError, recordPollVote, recordTableVote, updateLivePoll,
 } from '@/lib/live-voting-server';
 
 export const dynamic = 'force-dynamic';
@@ -41,12 +41,16 @@ async function operatorEvent(slug: string) {
 export async function GET(request: Request, { params }: RouteContext) {
   try {
     const slug = (await params).slug.toLowerCase().trim();
-    if (new URL(request.url).searchParams.get('manage') === '1') {
+    const query = new URL(request.url).searchParams;
+    if (query.get('manage') === '1') {
       const event = await operatorEvent(slug);
-      return reply({ polls: getManagedLivePolls(event.id) });
+      return reply({ polls: getManagedLivePolls(event.id), tables: getTableVotingAccess(event.id) });
     }
 
     const event = eventForSlug(slug);
+    if (query.get('table') === '1') {
+      return reply(getTableGuestPoll(event.id, request.headers.get('x-eventox-table-code')));
+    }
     return reply(getGuestPoll(event.id, request.headers.get('x-eventox-invitation')));
   } catch (error) {
     return failure(error);
@@ -73,12 +77,22 @@ export async function POST(request: Request, { params }: RouteContext) {
       return reply(getGuestPoll(event.id, token));
     }
 
+    if (body.action === 'guest-table-vote') {
+      const code = request.headers.get('x-eventox-table-code');
+      if (code === null || !isId(body.pollId) || !isId(body.optionId)) {
+        throw new PollError(400, 'Confirma o código da mesa e escolhe uma opção.');
+      }
+      const event = eventForSlug(slug);
+      recordTableVote(event.id, body.pollId, body.optionId, { code });
+      return reply(getTableGuestPoll(event.id, code));
+    }
+
     const event = await operatorEvent(slug);
     if (body.action === 'table-vote') {
       if (!isId(body.pollId) || !isId(body.tableId) || !isId(body.optionId)) {
         throw new PollError(400, 'Seleciona uma mesa e uma opção válidas.');
       }
-      recordTableVote(event.id, body.pollId, body.tableId, body.optionId);
+      recordTableVote(event.id, body.pollId, body.optionId, { tableId: body.tableId });
       return reply({ polls: getManagedLivePolls(event.id) });
     }
     if (body.action === 'create' || body.action === 'update') {

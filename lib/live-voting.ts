@@ -11,6 +11,13 @@ export type LivePoll = {
   totalVotes: number | null;
 };
 
+export type TableVotingAccess = { id: number; name: string; code: string };
+export type TableGuestPoll = { poll: LivePoll | null; table: { name: string; optionId: number | null } | null };
+
+export function tableVotePath(slug: string) {
+  return `/${encodeURIComponent(slug)}/votar`;
+}
+
 export type TableBallot = { id: number; name: string; optionId: number | null };
 export type ManagedLivePoll = LivePoll & { tableBallots?: TableBallot[] };
 

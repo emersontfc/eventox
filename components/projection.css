@@ -128,3 +128,20 @@
 
   .projection-live-preview[data-with-photo="true"] img { max-height: 27vh; }
 }
+
+.screen-poll-ballot[data-qr="true"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 22%);
+  align-items: center;
+  gap: clamp(8px, 2.5vmin, 24px);
+}
+
+.screen-poll-qr { display: grid; justify-items: center; gap: .5em; }
+.screen-poll-qr img { width: min(100%, 29vh); aspect-ratio: 1; height: auto; border-radius: 8px; }
+.screen-poll-qr a { color: #fff0b5; font-size: clamp(.9rem, 2.35vmin, 1.65rem); font-weight: 650; text-decoration: underline; }
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .screen-poll-ballot[data-qr="true"] { grid-template-columns: 1fr; }
+  .screen-poll-qr { grid-row: 1; }
+  .screen-poll-qr img { width: min(26vw, 18vh); }
+}
