@@ -43,7 +43,7 @@ export function getGalaScene(id: string | null | undefined) {
 }
 
 export function isManualScreenScene(id: string | null | undefined) {
-  return id === 'wordcloud' || !!getGalaScene(id);
+  return id === 'wordcloud' || id === 'poll' || !!getGalaScene(id);
 }
 
 export function galaSceneMessage(scene: GalaScene, hostName: string) {

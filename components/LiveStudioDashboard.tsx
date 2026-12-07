@@ -70,7 +70,7 @@ const sceneLibrary = [
   { id: 'schedule', title: 'Programa do Evento', desc: 'Momentos publicados no convite', duration: 15, icon: '📋' },
   { id: 'gallery_mural', title: 'Galeria Live', desc: 'Fotos e vídeos aprovados', duration: 15, icon: '📷' },
   { id: 'quiz', title: 'Quiz Live Interativo', desc: 'Competição Kahoot com PIN e pódio', duration: 20, icon: '🎮' },
-  { id: 'poll', title: 'Votação das Mesas', desc: 'Resultados em tempo real', duration: 15, icon: '📊' },
+  { id: 'poll', title: 'Votação', desc: 'Pergunta, opções e resultados', duration: 15, icon: '📊' },
   { id: 'wordcloud', title: 'Nuvem de Palavras', desc: 'Palavras enviadas pelo público', duration: 15, icon: '☁️' },
   { id: 'tribute', title: 'Avisos da organização', desc: 'Informações para os convidados', duration: 15, icon: '📣' },
   { id: 'gratitude', title: 'Agradecimento e encerramento', desc: 'Mensagem de despedida aos convidados', duration: 15, icon: '✦' },

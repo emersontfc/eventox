@@ -231,3 +231,24 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.live-poll-operator-card .live-poll-reset {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--poll-action);
+}
+
+.live-poll-reset input {
+  width: auto;
+  margin-top: .35em;
+  accent-color: var(--poll-action);
+}
+
+.live-poll-delete {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--poll-border);
+}
+
+.live-poll-delete p { margin: 0 0 8px; }

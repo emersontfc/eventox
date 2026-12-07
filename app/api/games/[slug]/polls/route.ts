@@ -6,7 +6,7 @@ import { getEventMembershipContext } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 import type { PollCommand } from '@/lib/live-voting';
 import {
-  createLivePoll, getGuestPoll, getManagedLivePolls, manageLivePoll, PollError, recordPollVote,
+  createLivePoll, getGuestPoll, getManagedLivePolls, manageLivePoll, PollError, recordPollVote, updateLivePoll,
 } from '@/lib/live-voting-server';
 
 export const dynamic = 'force-dynamic';
@@ -74,7 +74,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
 
     const event = await operatorEvent(slug);
-    if (body.action === 'create') {
+    if (body.action === 'create' || body.action === 'update') {
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       const labels: string[] = Array.isArray(body.options) ? body.options.map((value: unknown) =>
         typeof value === 'string' ? value.trim() : '',
@@ -85,8 +85,13 @@ export async function POST(request: Request, { params }: RouteContext) {
       }
       const uniqueLabels = new Set(labels.map(label => label.normalize('NFKC').toLocaleLowerCase('pt')));
       if (uniqueLabels.size !== labels.length) throw new PollError(400, 'As opções devem ser diferentes.');
-      createLivePoll(event.id, title, labels);
-      return reply({ polls: getManagedLivePolls(event.id) }, 201);
+      if (body.action === 'update') {
+        if (!isId(body.pollId)) throw new PollError(400, 'Votação inválida.');
+        updateLivePoll(event.id, body.pollId, title, labels, body.resetVotes === true);
+      } else {
+        createLivePoll(event.id, title, labels);
+      }
+      return reply({ polls: getManagedLivePolls(event.id) }, body.action === 'create' ? 201 : 200);
     }
 
     const command = commands.find(value => value === body.action);

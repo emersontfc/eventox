@@ -98,6 +98,11 @@ function stateRow(db: Db, eventId: number): StateRow | undefined {
   return db.select().from(projectionState).where(eq(projectionState.eventId, eventId)).get();
 }
 
+export function clearActiveProjection(db: Db, eventId: number) {
+  db.update(projectionState).set({ activeId: null, expiresAt: null })
+    .where(eq(projectionState.eventId, eventId)).run();
+}
+
 export function readActiveProjection(event: Event, timestamp: number): ActiveProjection | null {
   const db = getDb();
   const state = stateRow(db, event.id);

@@ -9,7 +9,7 @@ import { eq, and, desc, asc, ne, sql, inArray } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
 import { readProgram } from '@/lib/event-program-server';
 import { readActiveProjection } from '@/lib/projection-server';
-import { getPublicLivePoll } from '@/lib/live-voting-server';
+import { getScreenLivePoll } from '@/lib/live-voting-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
 import { isManualScreenScene } from '@/lib/gala-scenes';
@@ -292,7 +292,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     return NextResponse.json({
       projection: readActiveProjection(event, timestamp),
       liveProgram: readLiveProgram(event.id, program),
-      livePoll: (previewOnly ? query.get('scene') : settings.activeSceneId) === 'poll' ? getPublicLivePoll(event.id) : null,
+      livePoll: (previewOnly ? query.get('scene') ?? settings.activeSceneId : settings.activeSceneId) === 'poll' ? getScreenLivePoll(event.id) : null,
       event: {
         id: event.id,
         slug: event.slug,

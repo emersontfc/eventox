@@ -2,8 +2,9 @@ import 'server-only';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { getDb } from '../db';
-import { guestInvitations, guests, screenSettings } from '../db/schema';
+import { guestInvitations, guests, screenSettings, settings } from '../db/schema';
 import { isGuestInvitationToken } from './guest-invitation-server';
+import { clearActiveProjection } from './projection-server';
 import type { GuestPoll, LivePoll, LivePollStatus, PollCommand } from './live-voting';
 
 const polls = sqliteTable('live_polls', {
@@ -70,9 +71,24 @@ function toView(db: ReturnType<typeof getDb>, poll: PollRow, includeVotes: boole
   };
 }
 
-export function getPublicLivePoll(eventId: number): LivePoll | null {
+const projectedPollKey = (eventId: number) => `live-poll:projected:${eventId}`;
+
+function eventPoll(db: ReturnType<typeof getDb>, eventId: number, id: number): PollRow | undefined {
+  return db.select().from(polls).where(and(eq(polls.eventId, eventId), eq(polls.id, id))).get();
+}
+
+function screenPoll(db: ReturnType<typeof getDb>, eventId: number): PollRow | undefined {
+  const selection = db.select({ value: settings.value }).from(settings)
+    .where(eq(settings.key, projectedPollKey(eventId))).get();
+  const selected = selection ? eventPoll(db, eventId, Number(selection.value)) : undefined;
+  return selected ?? activePoll(db, eventId) ?? db.select().from(polls)
+    .where(and(eq(polls.eventId, eventId), eq(polls.status, 'draft')))
+    .orderBy(desc(polls.id)).get();
+}
+
+export function getScreenLivePoll(eventId: number): LivePoll | null {
   const db = getDb();
-  const poll = activePoll(db, eventId);
+  const poll = screenPoll(db, eventId);
   return poll ? toView(db, poll, poll.status === 'revealed') : null;
 }
 
@@ -119,18 +135,16 @@ export function getGuestPoll(eventId: number, token: unknown): GuestPoll {
   };
 }
 
-function bumpScreen(db: ReturnType<typeof getDb>, eventId: number, project = false) {
+function bumpScreen(db: ReturnType<typeof getDb>, eventId: number, scene?: 'poll' | 'welcome') {
   const now = new Date().toISOString();
-  db.insert(screenSettings).values({
-    eventId, updatedAt: now, ...(project ? { activeSceneId: 'poll', sceneStartedAt: now, isPaused: true } : {}),
-  }).onConflictDoUpdate({
-    target: screenSettings.eventId,
-    set: {
-      version: sql`${screenSettings.version} + 1`,
-      updatedAt: now,
-      ...(project ? { activeSceneId: 'poll', sceneStartedAt: now, isPaused: true, holdScene: false } : {}),
-    },
-  }).run();
+  const scenePatch = scene ? {
+    activeSceneId: scene, sceneStartedAt: now, isPaused: false, holdScene: false, stageStatus: 'no_ar',
+  } : {};
+  db.insert(screenSettings).values({ eventId, updatedAt: now, ...scenePatch })
+    .onConflictDoUpdate({
+      target: screenSettings.eventId,
+      set: { version: sql`${screenSettings.version} + 1`, updatedAt: now, ...scenePatch },
+    }).run();
 }
 
 export function createLivePoll(eventId: number, title: string, labels: string[]) {
@@ -139,14 +153,41 @@ export function createLivePoll(eventId: number, title: string, labels: string[])
     const row = db.insert(polls).values({ eventId, title, createdAt: new Date().toISOString() })
       .returning({ id: polls.id }).get();
     db.insert(pollOptions).values(labels.map((label, position) => ({ pollId: row.id, label, position }))).run();
+    bumpScreen(db, eventId);
+  }, { behavior: 'immediate' });
+}
+
+export function updateLivePoll(eventId: number, id: number, title: string, labels: string[], resetVotes: boolean) {
+  const db = getDb();
+  db.transaction(() => {
+    const row = eventPoll(db, eventId, id);
+    if (!row) throw new PollError(404, 'Votação não encontrada.');
+
+    const previousOptions = optionsFor(db, id);
+    const optionsChanged = previousOptions.length !== labels.length ||
+      previousOptions.some((option, index) => option.label !== labels[index]);
+    if (row.title === title && !optionsChanged) return;
+
+    const hasVotes = !!db.select({ option: pollVotes.optionId }).from(pollVotes)
+      .where(eq(pollVotes.pollId, id)).limit(1).get();
+    if (hasVotes && !resetVotes) {
+      throw new PollError(409, 'Esta votação já tem votos. Confirma a reposição dos votos para guardar as alterações.');
+    }
+
+    if (hasVotes) db.delete(pollVotes).where(eq(pollVotes.pollId, id)).run();
+    db.update(polls).set({ title, ...(hasVotes ? { status: 'draft', active: false } : {}) })
+      .where(eq(polls.id, id)).run();
+    // New option IDs prevent an already loaded ballot from casting a vote on the edited question.
+    db.delete(pollOptions).where(eq(pollOptions.pollId, id)).run();
+    db.insert(pollOptions).values(labels.map((label, position) => ({ pollId: id, label, position }))).run();
+    bumpScreen(db, eventId);
   }, { behavior: 'immediate' });
 }
 
 export function manageLivePoll(eventId: number, id: number, command: PollCommand) {
   const db = getDb();
   db.transaction(() => {
-    const row: PollRow | undefined = db.select().from(polls)
-      .where(and(eq(polls.eventId, eventId), eq(polls.id, id))).get();
+    const row = eventPoll(db, eventId, id);
     if (!row) throw new PollError(404, 'Votação não encontrada.');
     const current = activePoll(db, eventId);
 
@@ -165,14 +206,23 @@ export function manageLivePoll(eventId: number, id: number, command: PollCommand
         if (!row.active || row.status !== 'closed') throw new PollError(409, 'Encerra a votação ativa antes de publicar os resultados.');
         db.update(polls).set({ status: 'revealed' }).where(eq(polls.id, id)).run();
         break;
-      case 'project':
-        if (!row.active || row.status === 'draft') throw new PollError(409, 'Abre a votação antes de a colocar no ecrã.');
-        bumpScreen(db, eventId, true);
+      case 'project': {
+        const value = String(id);
+        db.insert(settings).values({ key: projectedPollKey(eventId), value })
+          .onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+        clearActiveProjection(db, eventId);
+        bumpScreen(db, eventId, 'poll');
         return;
-      case 'delete':
-        if (row.status !== 'draft') throw new PollError(409, 'Só podes eliminar rascunhos.');
+      }
+      case 'delete': {
+        const onAir = screenPoll(db, eventId)?.id === id && !!db.select({ scene: screenSettings.activeSceneId })
+          .from(screenSettings)
+          .where(and(eq(screenSettings.eventId, eventId), eq(screenSettings.activeSceneId, 'poll'))).get();
+        db.delete(settings).where(and(eq(settings.key, projectedPollKey(eventId)), eq(settings.value, String(id)))).run();
         db.delete(polls).where(eq(polls.id, id)).run();
+        bumpScreen(db, eventId, onAir ? 'welcome' : undefined);
         return;
+      }
     }
     bumpScreen(db, eventId);
   }, { behavior: 'immediate' });

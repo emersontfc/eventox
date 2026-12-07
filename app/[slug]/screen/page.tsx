@@ -967,23 +967,23 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
           {/* 4. SCENE: LIVE POLLS */}
           {currentSceneType === 'poll' && livePoll && (
-              <section data-scene-card className="screen-poll w-full max-w-4xl mx-auto rounded-3xl p-5 sm:p-8 text-center space-y-3">
+            <section data-scene-card className="screen-poll w-full max-w-4xl mx-auto rounded-3xl p-5 sm:p-8 text-center space-y-3">
               <p className="text-amber-200">
-                {livePoll.status === 'open' ? 'Vota no teu convite digital' : livePoll.status === 'closed' ? 'Votação encerrada' : 'Resultados da votação'}
+                {livePoll.status === 'draft' ? 'A votação vai abrir em breve' :
+                  livePoll.status === 'open' ? 'Vota no teu convite digital' :
+                  livePoll.status === 'closed' ? 'Votação encerrada' : 'Resultados da votação'}
               </p>
               <h2 className="screen-poll-title">{livePoll.title}</h2>
-              {livePoll.status === 'revealed' && (
-                <ul className="screen-poll-options">
-                  {livePoll.options.map(option => (
-                    <li key={option.id} data-poll-result>
-                      <strong>{option.label}</strong>
-                      <span data-vote-count className="block">
-                        {option.votes ?? 0} {(option.votes ?? 0) === 1 ? 'voto' : 'votos'}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ul className="screen-poll-options">
+                {livePoll.options.map(option => (
+                  <li key={option.id} data-poll-result={livePoll.status === 'revealed' ? '' : undefined}>
+                    <strong>{option.label}</strong>
+                    {option.votes !== null && <span data-vote-count className="block">
+                      {option.votes} {option.votes === 1 ? 'voto' : 'votos'}
+                    </span>}
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
           {currentSceneType === 'poll' && !livePoll && (
@@ -1016,7 +1016,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                     );
                   })
                 ) : (
-                  <p className="text-neutral-400 italic">A aguardar votos dos participantes...</p>
+                  <p className="text-neutral-400 italic">A aguardar uma votação do Estúdio Live.</p>
                 )}
               </div>
             </div>
