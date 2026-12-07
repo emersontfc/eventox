@@ -12,6 +12,7 @@ import { clearActiveProjection, readActiveProjection } from '@/lib/projection-se
 import { getScreenLivePoll } from '@/lib/live-voting-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
+import { readLiveSlides } from '@/lib/studio-slides-server';
 import { isManualScreenScene } from '@/lib/gala-scenes';
 
 export const dynamic = 'force-dynamic';
@@ -291,6 +292,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     const program = (await readProgram(event.id, event.slug)).published;
     return NextResponse.json({
       projection: readActiveProjection(event, timestamp),
+      liveSlides: settings.activeSceneId === 'slides' ? readLiveSlides(event.id) : null,
       liveProgram: readLiveProgram(event.id, program),
       livePoll: (previewOnly ? query.get('scene') ?? settings.activeSceneId : settings.activeSceneId) === 'poll' ? getScreenLivePoll(event.id) : null,
       event: {

@@ -5,6 +5,8 @@ import type { PublicLiveProgram } from '@/lib/live-program';
 import { pollOptionLetter, tableVotePath, type LivePoll } from '@/lib/live-voting';
 import { projectorFrame, PROJECTOR_HEARTBEAT_MS } from '@/lib/projector-status';
 import ProjectionPreview from '@/components/ProjectionPreview';
+import { CinemaPlayback } from '@/components/CinemaSlide';
+import type { LiveSlides } from '@/lib/studio-slides';
 import GalaStageScene from '@/components/GalaStageScene';
 import { getGalaScene, type GalaScene } from '@/lib/gala-scenes';
 import { wordCloudJoinPath } from '@/lib/word-cloud';
@@ -22,6 +24,7 @@ import QRCode from 'qrcode';
 const WORDS_PER_PAGE = 6;
 
 interface ScreenData {
+  liveSlides?: LiveSlides | null;
   projection?: ActiveProjection | null;
   liveProgram?: PublicLiveProgram | null;
   livePoll?: LivePoll | null;
@@ -662,7 +665,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         data-scene={currentSceneType}
         data-theme={settings.theme}
       >
-        {!galaScene && (
+        {!galaScene && currentSceneType !== 'slides' && (
           <div key={`backdrop:${currentSceneType}`} className={sceneStyles.backdrop} data-scene={currentSceneType} aria-hidden="true">
             <div className={sceneStyles.motif} />
           </div>
@@ -670,6 +673,12 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
         {galaScene && (
           <GalaStageScene key={galaScene.id} scene={galaScene} eventTitle={event.title} hostName={event.hostName} />
+        )}
+
+        {currentSceneType === 'slides' && screenData?.liveSlides && (
+          <div className="absolute inset-0">
+            <CinemaPlayback slug={slug} show={screenData.liveSlides} timestamp={screenData.timestamp} />
+          </div>
         )}
 
         {/* Floating Top Controls (auto-hides on idle) */}
@@ -1227,7 +1236,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         </section>
 
         {/* Instant 6s Gate Arrival Welcome Overlay (visible on any scene except arrivals) */}
-        {welcomeOverlayGuest && !galaScene && currentSceneType !== 'arrivals' && !previewMode && (
+        {welcomeOverlayGuest && !galaScene && currentSceneType !== 'slides' && currentSceneType !== 'arrivals' && !previewMode && (
           <aside
             key={welcomeOverlayGuest.id}
             className="fixed bottom-6 right-6 z-40 max-w-sm w-[calc(100%-3rem)] rounded-2xl bg-slate-950/90 border border-amber-400/60 shadow-2xl backdrop-blur-xl p-4 sm:p-5 text-left animate-in slide-in-from-right-8 fade-in duration-300"
