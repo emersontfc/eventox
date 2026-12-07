@@ -8,7 +8,7 @@ import LiveProgramHighlights from '../../../components/LiveProgramHighlights';
 import EventGallerySection from '../../../components/EventGallerySection';
 import GuestbookMural from '../../../components/GuestbookMural';
 import PollGuestPanel from '../../../components/PollGuestPanel';
-import { menuCategories, menuCategory, menuGroups } from '../../../lib/menu-categories';
+import { emptyMenuSections, menuCategories, menuCategory, menuGroups } from '../../../lib/menu-categories';
 import { INVITE_TIME_ZONE, type GuestInvitationData } from '../../../lib/guest-invitation';
 import { resolveEventTheme } from '../../../lib/event-themes';
 
@@ -26,14 +26,17 @@ const responseLabels: Record<string, string> = {
   presente: 'Entrada registada',
 };
 
-function InvitationMenu({ items }: { items: GuestInvitationData['menu'] }) {
+function InvitationMenu({ items, sections = emptyMenuSections }: {
+  items: GuestInvitationData['menu'];
+  sections: GuestInvitationData['menuSections'];
+}) {
   if (!items.length) return <p className="public-menu-empty">O cardápio ainda não foi publicado.</p>;
 
   return (
     <div className="invitation-menu">
       {menuGroups.map(group => {
-        const categories = menuCategories.filter(category => category.group === group.id)
-          .map(category => ({ ...category, items: items.filter(item => menuCategory(item.category).id === category.id) }))
+        const categories = [...menuCategories, ...sections].filter(category => category.group === group.id)
+          .map(category => ({ ...category, items: items.filter(item => menuCategory(item.category, sections).id === category.id) }))
           .filter(category => category.items.length);
         if (!categories.length) return null;
 
@@ -269,7 +272,7 @@ export default function InvitationView({ token, initial }: { token: string; init
                 <ProgramTimeline items={data.program} />
               </>
             ) : null}
-            {section === 'cardapio' && <InvitationMenu items={data.menu} />}
+            {section === 'cardapio' && <InvitationMenu items={data.menu} sections={data.menuSections} />}
             {section === 'galeria' && data.eventSlug && (
               <EventGallerySection slug={data.eventSlug} photoAlbumUrl={data.photoAlbumUrl} />
             )}

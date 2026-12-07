@@ -8,13 +8,12 @@ import {
 import { eq, and, desc, asc, ne, sql, inArray } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
 import { readProgram } from '@/lib/event-program-server';
-import { publishScreenScene } from '@/lib/screen-scene-server';
+import { advanceScreenIfDue, publishScreenScene } from '@/lib/screen-scene-server';
 import { readActiveProjection } from '@/lib/projection-server';
 import { getScreenLivePoll } from '@/lib/live-voting-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
 import { readLiveSlides } from '@/lib/studio-slides-server';
-import { isManualScreenScene } from '@/lib/gala-scenes';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,10 +36,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     let [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, event.id)).limit(1);
     if (!settings) {
       if (previewOnly) return NextResponse.json({ error: 'Ecrã ainda não inicializado.' }, { status: 404 });
-      [settings] = await db.insert(screenSettings).values({
+      const inserted = await db.insert(screenSettings).values({
         eventId: event.id,
         activeSceneId: 'welcome',
-        autoRotate: true,
+        autoRotate: false,
         rotateInterval: 12,
         theme: 'midnight_gold',
         backgroundStyle: 'particles',
@@ -53,7 +52,8 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         sceneDurationSeconds: 12,
         isPaused: false,
         updatedAt: now,
-      }).returning();
+      }).onConflictDoNothing({ target: screenSettings.eventId }).returning();
+      settings = inserted[0] ?? db.select().from(screenSettings).where(eq(screenSettings.eventId, event.id)).get();
     }
 
     // 2. Screen scenes
@@ -63,45 +63,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .where(and(eq(screenScenes.eventId, event.id), eq(screenScenes.isActive, true)))
       .orderBy(asc(screenScenes.position), asc(screenScenes.id));
 
-    // Server-authoritative auto-advance for synchronized studio broadcast
-    if (
-      !previewOnly &&
-      settings &&
-      settings.autoRotate &&
-      !settings.isPaused &&
-      !settings.holdScene &&
-      !settings.emergencyMode &&
-      !isManualScreenScene(settings.activeSceneId) &&
-      settings.sceneStartedAt
-    ) {
-      const started = new Date(settings.sceneStartedAt).getTime();
-      const durationMs = (settings.sceneDurationSeconds || settings.rotateInterval || 15) * 1000;
-      if (Date.now() - started >= durationMs && scenes.length > 1) {
-        const curIdx = scenes.findIndex((s: any) => s.sceneType === settings.activeSceneId);
-        const nextIdx = curIdx >= 0 ? (curIdx + 1) % scenes.length : 0;
-        const nextScene = scenes[nextIdx];
-        const newVersion = (settings.version || 1) + 1;
-        const nowIso = new Date().toISOString();
-
-        await db
-          .update(screenSettings)
-          .set({
-            activeSceneId: nextScene.sceneType,
-            sceneStartedAt: nowIso,
-            version: newVersion,
-            updatedAt: nowIso,
-          })
-          .where(eq(screenSettings.eventId, event.id));
-
-        settings = {
-          ...settings,
-          activeSceneId: nextScene.sceneType,
-          sceneStartedAt: nowIso,
-          version: newVersion,
-          updatedAt: nowIso,
-        };
-      }
-    }
+    if (!previewOnly) settings = advanceScreenIfDue(db, settings, scenes);
 
     // 3. Active / Recent broadcast message
     const [activeMessage] = await db
@@ -487,6 +449,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           .set({
             activeSceneId: nextSceneType,
             sceneStartedAt: now,
+            autoRotate: false,
             isPaused: false,
             version: currentVersion,
             updatedAt: now,
@@ -534,12 +497,18 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
     // 8. Toggle auto-rotate
     if (action === 'toggle-auto-rotate' && typeof body.autoRotate === 'boolean') {
-      await db
-        .update(screenSettings)
-        .set({ autoRotate: body.autoRotate, version: currentVersion, updatedAt: now })
-        .where(eq(screenSettings.eventId, eventId));
+      const mode = { autoRotate: body.autoRotate, isPaused: false, holdScene: false, updatedAt: now };
+      const [updated] = await db.insert(screenSettings).values({ eventId, ...mode, sceneStartedAt: now })
+        .onConflictDoUpdate({
+          target: screenSettings.eventId,
+          set: {
+            ...mode,
+            ...(body.autoRotate ? { sceneStartedAt: now } : {}),
+            version: sql`${screenSettings.version} + 1`,
+          },
+        }).returning({ version: screenSettings.version });
 
-      return NextResponse.json({ ok: true, autoRotate: body.autoRotate, version: currentVersion });
+      return NextResponse.json({ ok: true, autoRotate: body.autoRotate, version: updated.version });
     }
 
     // 9. Toggle emergency alert mode

@@ -6,8 +6,8 @@ import {
   Wine, Salad, Beef, Cake, ChefHat, Info
 } from 'lucide-react';
 import {
-  menuCategories, menuCategory, menuGroups,
-  type MenuCategory, type MenuGroup
+  emptyMenuSections, menuCategories, menuCategory, menuGroups,
+  type CustomMenuSection, type MenuCategory, type MenuGroup
 } from '../lib/menu-categories';
 
 export type MenuItem = {
@@ -109,7 +109,7 @@ const DEFAULT_GALA_MENU: MenuItem[] = [
   {
     id: 'g-13',
     name: 'Cocktail de Assinatura "Eventox Gold"',
-    category: 'bar',
+    category: 'cocktails',
     description: 'Gin premium importado, xarope artesanal de flor de sabugueiro, citrinos frescos, água tónica premium e flocos de ouro comestível.',
     unit: 'copo balão',
   },
@@ -136,6 +136,7 @@ const categoryIcons: Record<string, string> = {
   doce: '🍰',
   bebida: '🍹',
   bar: '🥂',
+  cocktails: '🍸',
 };
 
 const getDishHighlights = (name: string, description: string = '') => {
@@ -185,7 +186,7 @@ const getDishPairing = (category: string, name: string) => {
   return 'Confeção gastronómica requintada preparada artesanalmente para o banquete oficial.';
 };
 
-const getCourseTiming = (catId: string) => {
+const getCourseTiming = (catId: string, group: MenuGroup, label: string) => {
   switch (catId) {
     case 'entrada':
       return { moment: '1º Momento', time: '15:30', label: 'Welcome Drink & Canapés', icon: '🥗' };
@@ -198,13 +199,17 @@ const getCourseTiming = (catId: string) => {
     case 'bebida':
       return { moment: 'Hidratação', time: 'Contínuo', label: 'Sumos, Águas & Refrescos', icon: '🍹' };
     case 'bar':
-      return { moment: 'Bar Aberto', time: '15:30 - Noite', label: 'Vinhos, Espumantes & Cocktails', icon: '🥂' };
+      return { moment: 'Bar Aberto', time: '15:30 - Noite', label: 'Vinhos e espumantes', icon: '🥂' };
+    case 'cocktails':
+      return { moment: 'Bar Aberto', time: 'Durante o evento', label, icon: '🍸' };
     default:
-      return { moment: 'Serviço de Gala', time: 'Durante o evento', label: 'Gastronomia', icon: '🍽️' };
+      return { moment: group === 'bebidas' ? 'Bebidas e bar' : 'Serviço de Gala', time: 'Durante o evento',
+        label, icon: group === 'bebidas' ? '🍹' : '🍽️' };
   }
 };
 
-export default function PublicEventMenu({ items }: { items: MenuItem[] }) {
+export default function PublicEventMenu({ items, sections = emptyMenuSections }: { items: MenuItem[]; sections?: CustomMenuSection[] }) {
+  const categories = useMemo(() => [...menuCategories, ...sections], [sections]);
   const isFallback = items.length === 0;
   const rawList = isFallback ? DEFAULT_GALA_MENU : items;
 
@@ -218,7 +223,7 @@ export default function PublicEventMenu({ items }: { items: MenuItem[] }) {
   // Filtered List
   const filteredItems = useMemo(() => {
     return rawList.filter(item => {
-      const cat = menuCategory(item.category);
+      const cat = menuCategory(item.category, sections);
 
       // Group filter
       if (activeGroup !== 'todos' && cat.group !== activeGroup) return false;
@@ -240,21 +245,21 @@ export default function PublicEventMenu({ items }: { items: MenuItem[] }) {
         if (dietaryFilter === 'fish' && !(text.includes('salmão') || text.includes('robalo') || text.includes('peixe') || text.includes('marisco') || text.includes('camarão'))) return false;
         if (dietaryFilter === 'meat' && !(text.includes('novilho') || text.includes('carne') || text.includes('lombo') || text.includes('frango') || text.includes('prego'))) return false;
         if (dietaryFilter === 'chef' && !(text.includes('gala') || text.includes('ouro') || text.includes('assinatura') || text.includes('trufa') || text.includes('red velvet'))) return false;
-        if (dietaryFilter === 'bar' && !(cat.id === 'bar' || cat.id === 'bebida' || text.includes('espumante') || text.includes('vinho') || text.includes('cocktail'))) return false;
+        if (dietaryFilter === 'bar' && !(cat.group === 'bebidas' || text.includes('espumante') || text.includes('vinho') || text.includes('cocktail'))) return false;
       }
 
       return true;
     });
-  }, [rawList, search, activeCategory, activeGroup, dietaryFilter]);
+  }, [rawList, search, activeCategory, activeGroup, dietaryFilter, sections]);
 
   // Group sections that have items
   const activeSections = useMemo(() => {
-    return menuCategories.map(cat => ({
+    return categories.map(cat => ({
       ...cat,
-      items: filteredItems.filter(item => menuCategory(item.category).id === cat.id),
-      totalCount: rawList.filter(item => menuCategory(item.category).id === cat.id).length,
+      items: filteredItems.filter(item => menuCategory(item.category, sections).id === cat.id),
+      totalCount: rawList.filter(item => menuCategory(item.category, sections).id === cat.id).length,
     })).filter(section => section.items.length > 0 || (activeCategory === section.id && filteredItems.length > 0));
-  }, [filteredItems, rawList, activeCategory]);
+  }, [categories, filteredItems, rawList, activeCategory, sections]);
 
   return (
     <section className="portal-menu-section public-menu-enhanced">
@@ -342,10 +347,10 @@ export default function PublicEventMenu({ items }: { items: MenuItem[] }) {
             <span className="pill-counter">{rawList.length}</span>
           </button>
 
-          {menuCategories.map((cat) => {
-            const count = rawList.filter((i) => menuCategory(i.category).id === cat.id).length;
+          {categories.map((cat) => {
+            const count = rawList.filter((i) => menuCategory(i.category, sections).id === cat.id).length;
             if (count === 0 && !isFallback) return null;
-            const emoji = categoryIcons[cat.id] || '🍽️';
+            const emoji = categoryIcons[cat.id] || (cat.group === 'bebidas' ? '🍹' : '🍽️');
 
             return (
               <button
@@ -435,8 +440,8 @@ export default function PublicEventMenu({ items }: { items: MenuItem[] }) {
       ) : (
         <div className="menu-display-area">
           {activeSections.map((section) => {
-            const timing = getCourseTiming(section.id);
-            const emoji = categoryIcons[section.id] || '🍽️';
+            const timing = getCourseTiming(section.id, section.group, section.label);
+            const emoji = categoryIcons[section.id] || timing.icon;
 
             return (
               <div className="course-section-wrapper" key={section.id}>
@@ -501,8 +506,8 @@ export default function PublicEventMenu({ items }: { items: MenuItem[] }) {
 
       {/* Dish Detail Popup Modal */}
       {selectedDishModal && (() => {
-        const cat = menuCategory(selectedDishModal.category);
-        const timing = getCourseTiming(cat.id);
+        const cat = menuCategory(selectedDishModal.category, sections);
+        const timing = getCourseTiming(cat.id, cat.group, cat.label);
         const pairing = getDishPairing(cat.id, selectedDishModal.name);
         const highlights = getDishHighlights(selectedDishModal.name, selectedDishModal.description || '');
 

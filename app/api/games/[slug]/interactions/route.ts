@@ -1,3 +1,4 @@
+import { publishScreenScene } from '@/lib/screen-scene-server';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db';
 import { events, liveInteractions, screenSettings } from '@/db/schema';
@@ -222,16 +223,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         });
       }
 
-      // Switch TV to poll scene
-      const [settings] = await db.select().from(screenSettings).where(eq(screenSettings.eventId, event.id)).limit(1);
-      await db
-        .update(screenSettings)
-        .set({
-          activeSceneId: 'poll',
-          version: (settings?.version || 1) + 1,
-          updatedAt: now,
-        })
-        .where(eq(screenSettings.eventId, event.id));
+      publishScreenScene(db, event.id, 'poll', now);
 
       return NextResponse.json({ ok: true, title: body.pollTitle });
     }

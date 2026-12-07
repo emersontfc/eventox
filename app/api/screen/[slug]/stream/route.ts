@@ -1,9 +1,9 @@
 import { getDb } from '@/db';
-import { events, screenSettings, screenMessages, screenScenes, gameSessions, galleryMedia, settings as siteSettings } from '@/db/schema';
-import { eq, and, desc, asc } from 'drizzle-orm';
+import { events, screenSettings, screenMessages, gameSessions, galleryMedia, settings as siteSettings } from '@/db/schema';
+import { eq, and, desc } from 'drizzle-orm';
 import { programKey } from '@/lib/event-program-server';
 import { readActiveProjection } from '@/lib/projection-server';
-import { isManualScreenScene } from '@/lib/gala-scenes';
+import { advanceScreenIfDue } from '@/lib/screen-scene-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,52 +42,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
             .where(eq(screenSettings.eventId, event.id))
             .limit(1);
 
-          // Server-authoritative auto-advance for synchronized studio broadcast
-          if (
-            settings &&
-            settings.autoRotate &&
-            !settings.isPaused &&
-            !settings.holdScene &&
-            !settings.emergencyMode &&
-            !isManualScreenScene(settings.activeSceneId) &&
-            settings.sceneStartedAt
-          ) {
-            const started = new Date(settings.sceneStartedAt).getTime();
-            const durationMs = (settings.sceneDurationSeconds || settings.rotateInterval || 15) * 1000;
-            if (Date.now() - started >= durationMs) {
-              const activeScenes = await db
-                .select()
-                .from(screenScenes)
-                .where(and(eq(screenScenes.eventId, event.id), eq(screenScenes.isActive, true)))
-                .orderBy(asc(screenScenes.position), asc(screenScenes.id));
-
-              if (activeScenes.length > 1) {
-                const curIdx = activeScenes.findIndex((s: any) => s.sceneType === settings!.activeSceneId);
-                const nextIdx = curIdx >= 0 ? (curIdx + 1) % activeScenes.length : 0;
-                const nextScene = activeScenes[nextIdx];
-                const newVersion = (settings.version || 1) + 1;
-                const nowIso = new Date().toISOString();
-
-                await db
-                  .update(screenSettings)
-                  .set({
-                    activeSceneId: nextScene.sceneType,
-                    sceneStartedAt: nowIso,
-                    version: newVersion,
-                    updatedAt: nowIso,
-                  })
-                  .where(eq(screenSettings.eventId, event.id));
-
-                settings = {
-                  ...settings,
-                  activeSceneId: nextScene.sceneType,
-                  sceneStartedAt: nowIso,
-                  version: newVersion,
-                  updatedAt: nowIso,
-                };
-              }
-            }
-          }
+          if (settings) settings = advanceScreenIfDue(db, settings);
 
           const [latestMsg] = await db
             .select()

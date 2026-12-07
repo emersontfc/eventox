@@ -1,6 +1,7 @@
 'use client';
 import PublicEventMenu from '../../components/PublicEventMenu';
 import ProgramTimeline from '../../components/ProgramTimeline';
+import { emptyMenuSections, type CustomMenuSection } from '../../lib/menu-categories';
 import type { ProgramItem } from '../../lib/event-program';
 
 import React, { useCallback, useState, useEffect } from 'react';
@@ -135,6 +136,7 @@ export default function EventClientView({
   const [confirmedCount, setConfirmedCount] = useState<number>(0);
 
   // Menu / Catering state
+  const [menuSections, setMenuSections] = useState<CustomMenuSection[]>(emptyMenuSections);
   const [menuItemsList, setMenuItemsList] = useState<MenuItemDisplay[]>([]);
 
   // Formatted date and time
@@ -187,6 +189,7 @@ export default function EventClientView({
         if (data.playlist) setPlaylist(data.playlist);
         if (typeof data.stats?.confirmedGuests === 'number') setConfirmedCount(data.stats.confirmedGuests);
         if (data.menu && Array.isArray(data.menu)) setMenuItemsList(data.menu);
+        if (Array.isArray(data.menuSections)) setMenuSections(data.menuSections);
       } catch {
         // Non-blocking
       }
@@ -241,6 +244,18 @@ export default function EventClientView({
   }, [event.slug]);
 
   useLiveRefresh(!rsvpLoading, refreshConfirmedCount);
+
+  const refreshMenu = useCallback(async (signal: AbortSignal) => {
+    const response = await fetch(`/api/events/${encodeURIComponent(event.slug)}?summary=menu`, { cache: 'no-store', signal });
+    if (!response.ok) return;
+    const data = await response.json() as { menu: MenuItemDisplay[]; menuSections: CustomMenuSection[] };
+    if (!signal.aborted) {
+      setMenuItemsList(data.menu);
+      setMenuSections(data.menuSections);
+    }
+  }, [event.slug]);
+
+  useLiveRefresh(activeTab === 'menu', refreshMenu);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1015,7 +1030,7 @@ export default function EventClientView({
         </section>
       )}
 
-      {activeTab === 'menu' && <PublicEventMenu items={menuItemsList} />}
+      {activeTab === 'menu' && <PublicEventMenu items={menuItemsList} sections={menuSections} />}
 
       {activeTab === 'mural' && <GuestbookMural slug={event.slug} />}
 

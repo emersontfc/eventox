@@ -1,3 +1,4 @@
+import type { CustomMenuSection } from './menu-categories';
 import type { ProgramItem } from './event-program';
 import type { PublicLiveProgram } from './live-program';
 
@@ -18,6 +19,7 @@ export type GuestInvitationData = {
     seat: { tableName: string; tableNumber: number; number: number } | null;
   }[];
   program: ProgramItem[];
+  menuSections: CustomMenuSection[];
   menu: { id: number; name: string; description: string; category: string; unit: string }[];
 };
 

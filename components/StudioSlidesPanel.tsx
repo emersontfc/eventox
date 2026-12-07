@@ -20,7 +20,7 @@ export default function StudioSlidesPanel({ slug }: { slug: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [dirty, setDirty] = useState(false);
-  const [auto, setAuto] = useState(true);
+  const [auto, setAuto] = useState(false);
   const [previewRun, setPreviewRun] = useState(0);
   const [rehearsal, setRehearsal] = useState<LiveSlides | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,6 +44,7 @@ export default function StudioSlidesPanel({ slug }: { slug: string }) {
       setSlides(result.slides);
       setSelectedId(result.slides[0]?.id ?? null);
       setRevision(result.revision);
+      setAuto(result.live?.auto ?? false);
       setDirty(false);
       setError('');
     } catch (failure) {

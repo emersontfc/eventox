@@ -184,7 +184,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     }
 
     const screenVersion = sql`coalesce(${screenSettings.version}, 0) + 1`;
-    const quizScene = { activeSceneId: 'quiz', isPaused: true, holdScene: false, updatedAt: now };
+    const quizScene = { activeSceneId: 'quiz', autoRotate: false, isPaused: true, holdScene: false, updatedAt: now };
     if (action === 'start-session') {
       if (!game) return NextResponse.json({ error: 'Quiz não encontrado.' }, { status: 404 });
       if (settings?.activeGameSessionId) return conflict('Já existe uma sala aberta. Encerra-a antes de iniciar outra.');
@@ -246,7 +246,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       if (action === 'show-podium' && session.status === 'question_active') return conflict('Revela a resposta atual antes de mostrar o pódio.');
       const status = action === 'end-session' ? 'concluded' : action === 'show-podium' ? 'podium' : 'question_ended';
       const screen = status === 'concluded'
-        ? { activeSceneId: 'welcome', activeGameId: null, activeGameSessionId: null, isPaused: false,
+        ? { activeSceneId: 'welcome', activeGameId: null, activeGameSessionId: null, autoRotate: false, isPaused: false,
             holdScene: false, sceneStartedAt: now, updatedAt: now }
         : quizScene;
       db.transaction(() => {

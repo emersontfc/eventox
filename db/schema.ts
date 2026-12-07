@@ -111,6 +111,16 @@ export const settings = sqliteTable('settings', {
   value: text('value').notNull(),
 });
 
+export const menuSections = sqliteTable('menu_sections', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  group: text('group_id', { enum: ['comidas', 'bebidas'] }).notNull(),
+  label: text('label').notNull(),
+  labelKey: text('label_key').notNull(),
+}, table => [
+  uniqueIndex('menu_sections_event_group_label').on(table.eventId, table.group, table.labelKey),
+]);
+
 export const menuItems = sqliteTable('menu_items', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   eventId: integer('event_id').notNull().default(1).references(() => events.id),
@@ -191,7 +201,7 @@ export const screenSettings = sqliteTable('screen_settings', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   eventId: integer('event_id').notNull().unique().references(() => events.id, { onDelete: 'cascade' }),
   activeSceneId: text('active_scene_id').notNull().default('welcome'),
-  autoRotate: integer('auto_rotate', { mode: 'boolean' }).notNull().default(true),
+  autoRotate: integer('auto_rotate', { mode: 'boolean' }).notNull().default(false),
   rotateInterval: integer('rotate_interval').notNull().default(12), // seconds
   theme: text('theme').notNull().default('midnight_gold'), // 'midnight_gold' | 'royal_wine' | 'cinematic_dark' | 'clean_luxury'
   backgroundStyle: text('background_style').notNull().default('particles'), // 'particles' | 'gradient' | 'ambient' | 'minimal'

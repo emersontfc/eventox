@@ -126,6 +126,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
 
   // Staging
   const [stagedSceneId, setStagedSceneId] = useState('');
+  const [rotationBusy, setRotationBusy] = useState(false);
   const [sceneBusy, setSceneBusy] = useState(false);
   const [syncMode, setSyncMode] = useState<'connecting' | 'live' | 'polling'>('connecting');
   const studioRequestRef = useRef<AbortController | null>(null);
@@ -336,18 +337,21 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const handlePublishScene = (id: string) => changeScene('set-scene', id);
   const handlePublishStaged = () => changeScene('publish-staged');
 
-  const handleTogglePause = async () => {
+  const handleToggleRotation = async () => {
+    const autoRotate = !rotationEnabled;
+    setRotationBusy(true);
     try {
-      const res = await studioRequest(`/api/screen/${slug}`, {
+      await studioRequest(`/api/screen/${slug}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'toggle-pause' }),
+        body: JSON.stringify({ action: 'toggle-auto-rotate', autoRotate }),
       });
-      const data = (await res.json()) as any;
-      showToast(data.isPaused ? '⏸️ Rotação congelada nesta cena' : '▶️ Rotação automática retomada');
-      loadStudioState();
-    } catch (e: any) {
-      setError(e.message);
+      showToast(autoRotate ? 'Rotação automática ativada.' : 'Avanço manual ativado.');
+      await loadStudioState();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível alterar a rotação.');
+    } finally {
+      setRotationBusy(false);
     }
   };
 
@@ -636,6 +640,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     }
   }
   const isPaused = Boolean(screenData?.settings?.isPaused || screenData?.settings?.holdScene);
+  const rotationEnabled = screenData?.settings?.autoRotate === true && !isPaused;
   const isEmergency = Boolean(screenData?.settings?.emergencyMode);
   const tickerText = screenData?.settings?.broadcastTicker;
 
@@ -705,8 +710,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           {loading ? 'A ligar…' : !screenData ? 'Ecrã indisponível' : syncMode === 'live' ? 'Ligação em direto' : 'Atualização periódica'}
         </span>
         {screenData && <span>No ar <strong>{screenData.projection ? 'Projeção' : sceneTitle(currentScene)}</strong></span>}
-        {screenData && <span>{manualScene || screenData.settings?.autoRotate === false
-          ? 'Avanço manual' : isPaused ? 'Rotação em pausa' : 'Rotação ativa'}</span>}
+        {screenData && <span>{manualScene || !rotationEnabled ? 'Avanço manual' : 'Rotação automática ativa'}</span>}
         {isEmergency && <strong className="studio-alert-state">Alerta ativo</strong>}
       </div>
       <div className="studio-status-row">
@@ -758,16 +762,15 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                   <ChevronLeft size={16} />
                 </button>
                 <button
-                  onClick={handleTogglePause}
-                  disabled={manualScene}
-                  className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    isPaused
-                      ? 'bg-amber-500 text-slate-950 border border-amber-400 shadow-lg shadow-amber-500/20'
-                      : 'bg-white/10 text-white hover:bg-white/15'
+                  onClick={handleToggleRotation}
+                  disabled={rotationBusy || sceneBusy || (manualScene && !rotationEnabled)}
+                  aria-pressed={rotationEnabled}
+                  className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
+                    rotationEnabled ? 'bg-amber-500 text-slate-950' : 'bg-white/10 text-white hover:bg-white/15'
                   }`}
                 >
-                  {isPaused ? <Play size={14} /> : <Pause size={14} />}
-                  {isPaused ? 'Retomar Rotação' : 'Congelar Cena'}
+                  {rotationEnabled ? <Pause size={14} /> : <Play size={14} />}
+                  {rotationEnabled ? 'Usar avanço manual' : 'Ativar rotação automática'}
                 </button>
                 <button
                   onClick={handleNextScene}
@@ -779,13 +782,13 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               </div>
 
               {/* Countdown / Progress info */}
-              {!manualScene && (
+              {rotationEnabled && !manualScene && (
                 <div className="text-xs text-neutral-400 flex items-center gap-2">
-                  <span>⏱️ {isPaused ? 'Em pausa' : `Próxima cena em ${secondsRemaining}s`}</span>
+                  <span>⏱️ Próxima cena em {secondsRemaining}s</span>
                   <div className="w-24 h-2 rounded-full bg-white/10 overflow-hidden">
                     <div
-                      className={`h-full transition-all duration-500 ${isPaused ? 'bg-amber-500' : 'bg-emerald-400'}`}
-                      style={{ width: `${isPaused ? 100 : progressPercent}%` }}
+                      className="h-full bg-emerald-400 transition-all duration-500"
+                      style={{ width: `${progressPercent}%` }}
                     />
                   </div>
                 </div>

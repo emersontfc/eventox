@@ -89,7 +89,7 @@ if (userCount === 0) {
     sqlite.prepare(`
       INSERT OR IGNORE INTO screen_settings (event_id, active_scene_id, auto_rotate, rotate_interval, theme, background_style, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(emersonEvent.id, 'welcome', 1, 14, 'midnight_gold', 'particles', now);
+    `).run(emersonEvent.id, 'welcome', 0, 14, 'midnight_gold', 'particles', now);
 
     // Initialize default screen scenes
     const defaultScenes = [

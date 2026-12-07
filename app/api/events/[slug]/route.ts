@@ -4,9 +4,18 @@ import { events, guestTables, guests, menuItems, playlist, galleryMedia, guestbo
 import { eq, and, count, desc, inArray, sql, ne, notExists, or } from 'drizzle-orm';
 import { hasGuestInvitation } from '../../../../lib/guest-invitation-server';
 import { EVENT_THEMES } from '../../../../lib/event-themes';
+import { readMenuSections } from '../../../../lib/menu-sections-server';
 import { isEventAdmin } from '../../../../lib/auth';
 
 export const dynamic = 'force-dynamic';
+
+function readPublishedMenu(eventId: number, db: ReturnType<typeof getDb>) {
+  const menu = db.select({
+    id: menuItems.id, name: menuItems.name, category: menuItems.category,
+    description: menuItems.description, stock: menuItems.stock, unit: menuItems.unit,
+  }).from(menuItems).where(and(eq(menuItems.eventId, eventId), eq(menuItems.available, true))).all();
+  return { menu, menuSections: readMenuSections(eventId, db) };
+}
 
 export async function GET(request: Request, context: { params: Promise<{ slug: string }> }) {
   try {
@@ -18,7 +27,12 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       return NextResponse.json({ error: 'Evento não encontrado.' }, { status: 404 });
     }
 
-    if (new URL(request.url).searchParams.get('summary') === 'guests') {
+    const summaryType = new URL(request.url).searchParams.get('summary');
+    if (summaryType === 'menu') {
+      return NextResponse.json(readPublishedMenu(event.id, db), { headers: { 'Cache-Control': 'no-store' } });
+    }
+
+    if (summaryType === 'guests') {
       const [summary] = await db.select({ confirmedGuests: count() }).from(guests)
         .where(and(eq(guests.eventId, event.id), inArray(guests.status, ['confirmado', 'presente'])));
       return NextResponse.json({ confirmedGuests: summary?.confirmedGuests ?? 0 }, {
@@ -43,9 +57,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     const pendingCount = allGuests.filter((g: any) => g.status === 'pendente').length;
 
     // Get menu highlights for guests showcase
-    const menu = await db.select().from(menuItems).where(
-      and(eq(menuItems.eventId, event.id), eq(menuItems.available, true))
-    );
+    const publishedMenu = readPublishedMenu(event.id, db);
 
     // Get all songs for playlist showcase ordered by position
     const songs = await db.select().from(playlist)
@@ -89,14 +101,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         pendingGuests: pendingCount,
       },
       tables: tables.map((t: any) => ({ id: t.id, name: t.name, capacity: t.capacity })),
-      menu: menu.map((m: any) => ({
-        id: m.id,
-        name: m.name,
-        category: m.category,
-        description: m.description,
-        stock: m.stock,
-        unit: m.unit,
-      })),
+      ...publishedMenu,
       playlist: songs.map((s: any) => ({ id: s.id, title: s.title, artist: s.artist, url: s.url, status: s.status, position: s.position })),
       guestbook: guestbook.map((g: any) => ({ id: g.id, senderName: g.senderName, relationship: g.relationship, message: g.message, createdAt: g.createdAt })),
       gallery: media.map((m: any) => ({ id: m.id, key: m.key, mime: m.mime, uploader: m.uploader, createdAt: m.createdAt })),

@@ -201,9 +201,9 @@ export function getGuestPoll(eventId: number, token: unknown): GuestPoll {
 function bumpScreen(db: ReturnType<typeof getDb>, eventId: number, scene?: 'poll' | 'welcome') {
   const now = new Date().toISOString();
   const scenePatch = scene ? {
-    activeSceneId: scene, sceneStartedAt: now, isPaused: false, holdScene: false, stageStatus: 'no_ar',
+    activeSceneId: scene, sceneStartedAt: now, autoRotate: false, isPaused: false, holdScene: false, stageStatus: 'no_ar',
   } : {};
-  db.insert(screenSettings).values({ eventId, updatedAt: now, ...scenePatch })
+  db.insert(screenSettings).values({ eventId, autoRotate: false, updatedAt: now, ...scenePatch })
     .onConflictDoUpdate({
       target: screenSettings.eventId,
       set: { version: sql`${screenSettings.version} + 1`, updatedAt: now, ...scenePatch },

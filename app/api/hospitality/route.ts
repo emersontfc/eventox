@@ -1,3 +1,4 @@
+import { createMenuSection, readMenuSections } from '../../../lib/menu-sections-server';
 import { menuCategoryId } from '../../../lib/menu-categories';
 import { NextResponse } from 'next/server';
 import { getEventMembershipContext } from '../../../lib/auth';
@@ -41,7 +42,7 @@ export async function GET(req: Request) {
         status: guests.status,
       }).from(guests).where(eq(guests.eventId, eventId)) : [],
     ]);
-    return NextResponse.json({ items, orders: requests, songs, guests: guestList });
+    return NextResponse.json({ items, orders: requests, songs, guests: guestList, menuSections: hospitality ? readMenuSections(eventId, db) : [] });
   } catch {
     return fail('Não foi possível carregar o serviço.', 500);
   }
@@ -60,6 +61,7 @@ export async function POST(req: Request) {
     const eventId = access.event.id;
     const action = clean(body.action, 40);
     const permissions: Record<string, string> = {
+      'section-create': 'hospitality:menu:manage',
       'item-save': 'hospitality:menu:manage',
       'item-delete': 'hospitality:menu:manage',
       'order-create': 'hospitality:order:create',
@@ -72,9 +74,19 @@ export async function POST(req: Request) {
     if (!Object.hasOwn(permissions, action)) return fail('Ação desconhecida.');
     if (!can(permissions[action])) return fail('Sem permissão para esta ação.', 403);
 
+    if (action === 'section-create') {
+      const label = typeof body.label === 'string' ? body.label.trim().replace(/\s+/g, ' ') : '';
+      const group = body.group;
+      if (!label || label.length > 45 || (group !== 'comidas' && group !== 'bebidas')) {
+        return fail('Indica um nome de até 45 caracteres e escolhe onde a secção aparece.');
+      }
+      const section = createMenuSection(eventId, group, label, db);
+      if (!section) return fail('Já existe uma secção com este nome no grupo escolhido.', 409);
+      return NextResponse.json({ ok: true, sectionId: `secao-${section.id}` }, { status: 201 });
+    }
     if (action === 'item-save') {
       const id = idOf(body.id), name = clean(body.name, 140);
-      const category = menuCategoryId(clean(body.category, 30).toLowerCase());
+      const category = menuCategoryId(clean(body.category, 30).toLowerCase(), readMenuSections(eventId, db));
 
       const stock = idOf(body.stock);
       const unit = clean(body.unit, 30) || 'unidade';
@@ -136,7 +148,7 @@ export async function POST(req: Request) {
         { name: 'Petit Gâteau de Chocolate Belga com Gelado', category: 'doce', stock: 90, unit: 'dose', description: 'Bolo quente com coração derretido de puro chocolate belga a 70%, servido com gelado de baunilha de Madagáscar e crocante de amêndoa.' },
         { name: 'Mousse Aveludada de Maracujá Fresco com Merengue', category: 'doce', stock: 95, unit: 'taça', description: 'Creme leve e sedoso preparado com polpa natural de maracujá, finalizado com suspiro tostado e raspas de chocolate branco.' },
         { name: 'Espumante Brut de Honra & Champagne', category: 'bar', stock: 60, unit: 'garrafa', description: 'Servido para o brinde solene oficial de abertura e corte do bolo. Bolha fina, aroma frutado e frescura incomparável.' },
-        { name: 'Cocktail de Assinatura "Eventox Gold"', category: 'bar', stock: 150, unit: 'copo balão', description: 'Gin premium importado, xarope de flor de sabugueiro, citrinos frescos, água tónica premium e flocos de ouro comestível.' },
+        { name: 'Cocktail de Assinatura "Eventox Gold"', category: 'cocktails', stock: 150, unit: 'copo balão', description: 'Gin premium importado, xarope de flor de sabugueiro, citrinos frescos, água tónica premium e flocos de ouro comestível.' },
         { name: 'Vinhos Tintos & Brancos Reserva Selecionada', category: 'bar', stock: 100, unit: 'garrafa', description: 'Garrafeira selecionada especialmente para a celebração: tintos encorpados e brancos aromáticos com perfil harmonioso.' },
         { name: 'Águas Aromatizadas, Sumos Naturais & Bar Livre', category: 'bebida', stock: 300, unit: 'serviço contínuo', description: 'Estação contínua com sumos naturais de fruta, águas aromatizadas com hortelã e pepino, refrigerantes e cervejas.' },
       ];

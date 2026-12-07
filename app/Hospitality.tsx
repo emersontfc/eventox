@@ -2,11 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, Check, ClipboardList, ExternalLink, GlassWater,
+  ArrowDown, ArrowUp, Check, ClipboardList, ExternalLink, GlassWater, Martini,
   Minus, Music2, Package, Play, Plus, Search, Trash2, UtensilsCrossed,
   X, Sandwich, Salad, CakeSlice, Wine, List, Eye, EyeOff, Pencil, Sparkles, User, Volume2, VolumeX
 } from 'lucide-react';
-import { menuCategories, menuGroups, menuCategory, type MenuCategory } from '../lib/menu-categories';
+import { emptyMenuSections, menuCategories, menuGroups, menuCategory, type CustomMenuSection, type MenuCategory, type MenuGroup } from '../lib/menu-categories';
 import { useLiveRefresh } from '../hooks/use-live-refresh';
 import EmbeddedMusicPlayer from '../components/EmbeddedMusicPlayer';
 
@@ -46,7 +46,7 @@ type GuestSummary = {
   seat: number;
   status?: string;
 };
-type Payload = { items: Item[]; orders: Order[]; songs: Song[]; guests?: GuestSummary[] };
+type Payload = { items: Item[]; orders: Order[]; songs: Song[]; guests?: GuestSummary[]; menuSections?: CustomMenuSection[] };
 const emptyPayload: Payload = { items: [], orders: [], songs: [], guests: [] };
 
 function playOrderChime(audio: AudioContext, start: number) {
@@ -72,7 +72,7 @@ function playOrderChime(audio: AudioContext, start: number) {
 
 const categoryIcons = {
   entrada: Salad, prato_principal: UtensilsCrossed, salgado: Sandwich,
-  doce: CakeSlice, bebida: GlassWater, bar: Wine,
+  doce: CakeSlice, bebida: GlassWater, cocktails: Martini, bar: Wine,
 };
 
 const blankItem: Item = {
@@ -104,6 +104,8 @@ export default function Hospitality({
 }) {
   const [payload, setData] = useState<Payload | null>(null);
   const data = payload ?? emptyPayload;
+  const menuSections = data.menuSections ?? emptyMenuSections;
+  const categoryOptions = [...menuCategories, ...menuSections];
   const [soundEnabled, setSoundEnabled] = useState(false);
   const orderAudio = useRef<AudioContext | null>(null);
   const nextChimeAt = useRef(0);
@@ -112,6 +114,7 @@ export default function Hospitality({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [sectionEdit, setSectionEdit] = useState<{ label: string; group: MenuGroup } | null>(null);
   const [itemEdit, setItemEdit] = useState<Item | null>(null);
   const [songEdit, setSongEdit] = useState<Song | null>(null);
   const [category, setCategory] = useState<MenuCategory | 'todos'>('todos');
@@ -260,11 +263,11 @@ export default function Hospitality({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json()) as { error?: string; sectionId?: MenuCategory };
       if (!res.ok) throw Error(json.error);
       await load();
       setSuccess('Alterações guardadas com sucesso.');
-      return true;
+      return json;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ocorreu um erro');
       return false;
@@ -277,10 +280,10 @@ export default function Hospitality({
     const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt');
     const query = normalize(search.trim());
     return data.items.filter(item =>
-      (category === 'todos' || menuCategory(item.category).id === category) &&
+      (category === 'todos' || menuCategory(item.category, menuSections).id === category) &&
       (visibility === 'todos' || (visibility === 'visiveis' ? item.available : !item.available)) &&
       normalize(`${item.name} ${item.description}`).includes(query));
-  }, [data.items, category, search, visibility]);
+  }, [data.items, category, search, visibility, menuSections]);
 
   const ordered = useMemo(() => {
     return data.orders
@@ -303,12 +306,12 @@ export default function Hospitality({
   const nameOf = (id: number) => data.items.find((p) => p.id === id)?.name || 'Produto removido';
   const tableOf = (id: number) => tables.find((t) => t.id === id)?.name || `Mesa ${id}`;
 
-  const currentMeta = menuCategory(itemEdit?.category ?? blankItem.category);
-  const selectedCategory = category === 'todos' ? null : menuCategory(category);
+  const currentMeta = menuCategory(itemEdit?.category ?? blankItem.category, menuSections);
+  const selectedCategory = category === 'todos' ? null : menuCategory(category, menuSections);
   const hasFilters = Boolean(search.trim()) || visibility !== 'todos';
   const counts = new Map<MenuCategory, number>();
   for (const item of data.items) {
-    const id = menuCategory(item.category).id;
+    const id = menuCategory(item.category, menuSections).id;
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
 
@@ -357,6 +360,10 @@ export default function Hospitality({
                   <Sparkles size={16} /> Carregar Menu de Gala (15 itens)
                 </button>
               )}
+              <button className="outline" type="button" onClick={() => {
+                setError('');
+                setSectionEdit({ label: '', group: selectedCategory?.group ?? 'bebidas' });
+              }}><Plus size={18} /> Adicionar secção</button>
               <button className="primary" type="button" onClick={() => addItem()}><Plus size={18} /> Adicionar item</button>
             </div>
           </header>
@@ -369,8 +376,9 @@ export default function Hospitality({
               {menuGroups.map(group => (
                 <div className="menu-index-group" key={group.id}>
                   <h2>{group.label}</h2>
-                  {menuCategories.filter(option => option.group === group.id).map(({ id, label }) => {
-                    const Icon = categoryIcons[id];
+                  {categoryOptions.filter(option => option.group === group.id).map(({ id, label }) => {
+                    const Icon = id in categoryIcons ? categoryIcons[id as keyof typeof categoryIcons] :
+                      group.id === 'bebidas' ? GlassWater : UtensilsCrossed;
                     return (
                       <button type="button" key={id} aria-pressed={category === id} onClick={() => setCategory(id)}>
                         <Icon size={17} aria-hidden="true" /><span>{label}</span><b>{counts.get(id) ?? 0}</b>
@@ -388,7 +396,7 @@ export default function Hospitality({
                     <option value="todos">Todos os itens</option>
                     {menuGroups.map(group => (
                       <optgroup key={group.id} label={group.label}>
-                        {menuCategories.filter(option => option.group === group.id).map(({ id, label }) => (
+                        {categoryOptions.filter(option => option.group === group.id).map(({ id, label }) => (
                           <option value={id} key={id}>{label} ({counts.get(id) ?? 0})</option>
                         ))}
                       </optgroup>
@@ -412,14 +420,14 @@ export default function Hospitality({
               </div>
 
               {menuGroups.map(menuGroup => {
-                const sections = menuCategories.filter(option => option.group === menuGroup.id &&
-                  products.some(item => menuCategory(item.category).id === option.id));
+                const sections = categoryOptions.filter(option => option.group === menuGroup.id &&
+                  products.some(item => menuCategory(item.category, menuSections).id === option.id));
                 if (!sections.length) return null;
                 return (
                   <section className="menu-inventory-group" key={menuGroup.id}>
                     <h2>{menuGroup.label}</h2>
                     {sections.map(section => {
-                      const items = products.filter(item => menuCategory(item.category).id === section.id);
+                      const items = products.filter(item => menuCategory(item.category, menuSections).id === section.id);
                       return (
                         <section className="menu-inventory-category" key={section.id}>
                           <header><h3>{section.label}</h3><span>{items.length} {items.length === 1 ? 'item' : 'itens'}</span></header>
@@ -693,8 +701,8 @@ export default function Hospitality({
                   Item do Cardápio (Comida ou Bebida)
                   <select required value={orderItem} onChange={(e) => setOrderItem(+e.target.value)}>
                     <option value={0}>Seleciona o item do pedido...</option>
-                    {menuCategories.map(({ id, label, group }) => {
-                      const items = available.filter(item => menuCategory(item.category).id === id);
+                    {categoryOptions.map(({ id, label, group }) => {
+                      const items = available.filter(item => menuCategory(item.category, menuSections).id === id);
                       return items.length > 0 && (
                         <optgroup label={`${menuGroups.find(option => option.id === group)?.label} · ${label}`} key={id}>
                           {items.map(item => (
@@ -983,6 +991,43 @@ export default function Hospitality({
         </>
       )}
 
+      {sectionEdit && (
+        <div className="modal-cover" onMouseDown={event => {
+          if (event.target === event.currentTarget && !busy) setSectionEdit(null);
+        }}>
+          <div className="modal compact" role="dialog" aria-modal="true" aria-labelledby="menu-section-title">
+            <div className="modal-title">
+              <h2 id="menu-section-title">Adicionar secção</h2>
+              <button type="button" aria-label="Fechar" disabled={busy} onClick={() => setSectionEdit(null)}><X /></button>
+            </div>
+            {error && <p className="auth-alert-error" role="alert">{error}</p>}
+            <form className="form-grid" onSubmit={async event => {
+              event.preventDefault();
+              const saved = await act({ action: 'section-create', ...sectionEdit });
+              if (saved && saved.sectionId) {
+                setCategory(saved.sectionId);
+                setSectionEdit(null);
+              }
+            }}>
+              <label className="field full">Nome da secção
+                <input autoFocus required maxLength={45} value={sectionEdit.label} placeholder="Ex. Cocktails sem álcool"
+                  onChange={event => setSectionEdit({ ...sectionEdit, label: event.target.value })} />
+              </label>
+              <label className="field full">Grupo
+                <select aria-label="Grupo" value={sectionEdit.group} onChange={event =>
+                  setSectionEdit({ ...sectionEdit, group: event.target.value === 'comidas' ? 'comidas' : 'bebidas' })}>
+                  {menuGroups.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
+                </select>
+              </label>
+              <div className="modal-actions full">
+                <button type="button" className="outline" disabled={busy} onClick={() => setSectionEdit(null)}>Cancelar</button>
+                <button type="submit" className="primary" disabled={busy}>Criar secção</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {itemEdit && (
         <div className="modal-cover" onMouseDown={event => {
           if (event.target === event.currentTarget && !busy) setItemEdit(null);
@@ -1005,7 +1050,7 @@ export default function Hospitality({
                 <select aria-label="Categoria" value={currentMeta.id} onChange={event => setItemEdit({ ...itemEdit, category: event.target.value })}>
                   {menuGroups.map(group => (
                     <optgroup key={group.id} label={group.label}>
-                      {menuCategories.filter(option => option.group === group.id).map(({ id, label }) => (
+                      {categoryOptions.filter(option => option.group === group.id).map(({ id, label }) => (
                         <option key={id} value={id}>{label}</option>
                       ))}
                     </optgroup>

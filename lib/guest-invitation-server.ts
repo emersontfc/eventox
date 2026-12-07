@@ -4,6 +4,7 @@ import { getDb } from '../db';
 import { events, guestInvitations, guests, guestTables, menuItems } from '../db/schema';
 import { invitationDates, type GuestInvitationData } from './guest-invitation';
 import { readProgram } from './event-program-server';
+import { readMenuSections } from './menu-sections-server';
 import { readLiveProgram } from './live-program-server';
 
 export const isGuestInvitationToken = (token: unknown): token is string =>
@@ -60,7 +61,7 @@ export async function readGuestInvitation(token: string): Promise<GuestInvitatio
     eventSlug: event.slug,
     photoAlbumUrl: dates.dayOpen ? event.photoAlbumUrl : null,
     liveProgram: dates.dayOpen ? await readLiveProgram(invite.eventId, program) : null,
-    ...dates, members, program, menu,
+    ...dates, members, program, menu, menuSections: dates.dayOpen ? readMenuSections(invite.eventId, db) : [],
   };
 }
 
