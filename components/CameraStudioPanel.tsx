@@ -7,7 +7,7 @@ import styles from './live-camera.module.css';
 
 type PeerSlot = { version: string; peer: RTCPeerConnection };
 
-export default function CameraStudioPanel({ slug }: { slug: string }) {
+export default function CameraStudioPanel({ slug, captionTable }: { slug: string; captionTable?: { name: string } | null }) {
   const video = useRef<HTMLVideoElement>(null);
   const media = useRef<MediaStream | null>(null);
   const current = useRef<string | null>(null);
@@ -19,6 +19,13 @@ export default function CameraStudioPanel({ slug }: { slug: string }) {
   const [notice, setNotice] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+
+  useEffect(() => {
+    if (captionTable) {
+      setName('');
+      setDescription(captionTable.name.slice(0, 100));
+    }
+  }, [captionTable]);
 
   useEffect(() => {
     alive.current = true;

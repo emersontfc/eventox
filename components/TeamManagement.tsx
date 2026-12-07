@@ -327,9 +327,9 @@ export default function TeamManagement({ slug }: { slug: string }) {
               Convidar colaborador
             </button>
           )}
-          {canCreateMember && (
+          {isOwner && (
             <button type="button" className="primary" onClick={() => openCollaboratorForm('create')}>
-              <UserPlus size={17} /> Cadastrar colaborador
+              <UserPlus size={17} /> Adicionar membro
             </button>
           )}
         </div>
@@ -629,7 +629,14 @@ export default function TeamManagement({ slug }: { slug: string }) {
               </button>
             </div>
 
-            {generatedInviteUrl ? (
+            {creatingAccount && !canCreateMember ? (
+              <div className="space-y-4">
+                <p className="text-sm text-slate-700">Entra com o email e a palavra-passe da tua conta de administrador para criares a conta do colaborador.</p>
+                <a className="primary" href={`/conta?continuar=${encodeURIComponent(`/${slug}/organizar?tab=team`)}`}>
+                  Entrar com a conta de administrador
+                </a>
+              </div>
+            ) : generatedInviteUrl ? (
               <div className="space-y-4 py-2">
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-50 p-4 text-emerald-800 text-sm">
                   ✓ Convite criado com sucesso! Partilhe o link abaixo com o colaborador.

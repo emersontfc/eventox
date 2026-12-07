@@ -9,6 +9,8 @@ import { CinemaPlayback } from '@/components/CinemaSlide';
 import type { LiveSlides } from '@/lib/studio-slides';
 import CameraLiveViewer from '@/components/CameraLiveViewer';
 import { liveCameraScene } from '@/lib/live-camera';
+import { tableSpotlightScene, type TableSpotlight } from '@/lib/table-spotlight';
+import TableSpotlightStage from '@/components/TableSpotlightStage';
 import GalaStageScene from '@/components/GalaStageScene';
 import { getGalaScene, type GalaScene } from '@/lib/gala-scenes';
 import { wordCloudJoinPath } from '@/lib/word-cloud';
@@ -26,6 +28,7 @@ import QRCode from 'qrcode';
 const WORDS_PER_PAGE = 6;
 
 interface ScreenData {
+  tableSpotlight?: TableSpotlight | null;
   liveSlides?: LiveSlides | null;
   projection?: ActiveProjection | null;
   liveProgram?: PublicLiveProgram | null;
@@ -195,6 +198,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const previousCue = useRef<string | null>(null);
+  const previousSpotlight = useRef<string | null>(null);
 
   // Unwrap params
   useEffect(() => {
@@ -202,7 +206,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   }, [params]);
 
   // Synthesized Web Audio Sound Generator (No external MP3 files needed)
-  const playChime = useCallback((type: 'tick' | GalaScene['sound']) => {
+  const playChime = useCallback((type: 'tick' | 'spotlight' | GalaScene['sound']) => {
     const ctx = audioContextRef.current;
     if (ctx?.state !== 'running') return;
     try {
@@ -237,6 +241,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         osc.stop(now + 0.8);
       } else {
         const notes = {
+          spotlight: [392, 587.33, 783.99, 987.77],
           service: [659.25, 523.25],
           photo: [784, 1046.5, 1318.5],
           gifts: [659.25, 783.99, 987.77],
@@ -273,16 +278,23 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const liveScene = screenData?.settings.activeSceneId;
   const projectionVisible = !!screenData?.projection;
   const emergency = !!screenData?.settings.emergencyMode;
+  const spotlightId = screenData?.tableSpotlight?.id;
   useEffect(() => {
     if (!liveScene || !cutAt || previewMode) return;
     const cue = `${liveScene}:${cutAt}`;
     const previous = previousCue.current;
     if (previous && projectionVisible && !emergency) return;
     previousCue.current = cue;
+    if (liveScene === tableSpotlightScene) {
+      if (!spotlightId || previousSpotlight.current === spotlightId) return;
+      previousSpotlight.current = spotlightId;
+      if (previous && audioEnabled && !emergency) playChime('spotlight');
+      return;
+    }
     if (!previous || previous === cue || !audioEnabled || emergency) return;
     const scene = getGalaScene(liveScene);
     if (scene) playChime(scene.sound);
-  }, [audioEnabled, cutAt, emergency, liveScene, playChime, previewMode, projectionVisible]);
+  }, [audioEnabled, cutAt, emergency, liveScene, playChime, previewMode, projectionVisible, spotlightId]);
 
   useEffect(() => {
     if (!slug || activeScene !== 'wordcloud') return;
@@ -392,6 +404,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                   ...prev.settings,
                   ...payload.settings,
                 },
+                tableSpotlight: payload.tableSpotlight !== undefined ? payload.tableSpotlight : prev.tableSpotlight,
                 activeMessage: payload.activeMessage !== undefined ? payload.activeMessage : prev.activeMessage,
               };
             });
@@ -668,7 +681,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         data-scene={currentSceneType}
         data-theme={settings.theme}
       >
-        {!galaScene && currentSceneType !== liveCameraScene && currentSceneType !== 'slides' && (
+        {!galaScene && currentSceneType !== liveCameraScene && currentSceneType !== tableSpotlightScene && currentSceneType !== 'slides' && (
           <div key={`backdrop:${currentSceneType}`} className={sceneStyles.backdrop} data-scene={currentSceneType} aria-hidden="true">
             <div className={sceneStyles.motif} />
           </div>
@@ -676,6 +689,10 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
         {galaScene && (
           <GalaStageScene key={galaScene.id} scene={galaScene} eventTitle={event.title} hostName={event.hostName} />
+        )}
+
+        {currentSceneType === tableSpotlightScene && (
+          <TableSpotlightStage key={spotlightId} spotlight={screenData?.tableSpotlight ?? null} />
         )}
 
         {currentSceneType === 'slides' && screenData?.liveSlides && (
@@ -1245,7 +1262,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         </section>
 
         {/* Instant 6s Gate Arrival Welcome Overlay (visible on any scene except arrivals) */}
-        {welcomeOverlayGuest && !galaScene && currentSceneType !== liveCameraScene && currentSceneType !== 'slides' && currentSceneType !== 'arrivals' && !previewMode && (
+        {welcomeOverlayGuest && !galaScene && currentSceneType !== liveCameraScene && currentSceneType !== tableSpotlightScene && currentSceneType !== 'slides' && currentSceneType !== 'arrivals' && !previewMode && (
           <aside
             key={welcomeOverlayGuest.id}
             className="fixed bottom-6 right-6 z-40 max-w-sm w-[calc(100%-3rem)] rounded-2xl bg-slate-950/90 border border-amber-400/60 shadow-2xl backdrop-blur-xl p-4 sm:p-5 text-left animate-in slide-in-from-right-8 fade-in duration-300"

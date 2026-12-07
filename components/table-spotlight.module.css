@@ -1,0 +1,146 @@
+.stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  overflow: hidden;
+  container-type: size;
+  color: #fff9e8;
+  background:
+    radial-gradient(ellipse at 52% 110%, #087b83 0%, #043e58 34%, transparent 67%),
+    radial-gradient(ellipse at 104% 15%, #67349d 0%, transparent 46%),
+    #080e25;
+}
+
+.beams {
+  position: absolute;
+  inset: -48%;
+  z-index: -1;
+  background: conic-gradient(from 34deg at 50% 74%, transparent 0 46deg, #ad81ee36 54deg 56deg,
+    transparent 64deg 146deg, #76f0e34d 156deg 162deg, transparent 170deg 250deg, #fff0bc43 263deg 265deg, transparent 275deg);
+  animation: sweep 10s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 5%;
+  z-index: -1;
+  border: 1px solid #96f6fc37;
+  border-radius: 2cqw;
+  box-shadow: inset 0 0 30px #0a436f38;
+}
+
+.stageContent {
+  display: grid;
+  justify-items: center;
+  gap: min(5cqh, 3cqw);
+  width: min(84cqw, 85rem);
+  text-align: center;
+  animation: arrive 650ms cubic-bezier(.2,.8,.25,1) both;
+}
+
+.stageLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: .65em;
+  border: 1px solid #f8db9a9e;
+  border-radius: 99px;
+  padding: .38em .8em;
+  background: #11162d;
+  color: #ffe3a1;
+  font-size: min(2.15cqw, 4cqh);
+  font-weight: 800;
+  letter-spacing: .17em;
+  text-transform: uppercase;
+}
+
+.stageLabel svg { width: 1em; height: 1em; }
+.stageContent h1 {
+  margin: 0;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: min(9cqw, 15cqh);
+  line-height: .99;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 0 .05em .28em #02071c, 0 0 .22em #38f6e94d;
+}
+
+.stageContent h1[data-long-name='true'] { font-size: min(6cqw, 10cqh); }
+
+.stageContent p {
+  margin: 0;
+  max-width: 29em;
+  color: #f0ffff;
+  font-size: min(3.5cqw, 6.4cqh);
+  line-height: 1.2;
+  font-weight: 600;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 10px #030821;
+}
+
+@keyframes sweep {
+  from { transform: rotate(-9deg) scale(.92); }
+  to { transform: rotate(11deg) scale(1.08); }
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(.8em) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.panel {
+  padding: clamp(16px, 3vw, 26px);
+  background: #101928;
+  border: 1px solid #34475d;
+  border-radius: 18px;
+  color: #edf5ff;
+}
+
+.panelHeader, .panelHeader h2, .actions, .actions button, .prompts { display: flex; align-items: center; gap: 9px; }
+.panelHeader { flex-wrap: wrap; justify-content: space-between; margin-bottom: 18px; }
+.panelHeader h2 { font-size: 1.35rem; margin: 0; }
+.panelHeader svg { color: #6eeedd; }
+.onAir { border-radius: 30px; padding: 5px 10px; background: #3a2131; color: #ffbecc; font-size: .8rem; }
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: clamp(14px, 3vw, 26px);
+}
+
+.form { display: grid; gap: 13px; }
+.form label { display: grid; gap: 6px; font-size: .85rem; font-weight: 650; }
+.form select, .form textarea {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #4c627c;
+  border-radius: 8px;
+  background: #081324;
+  color: #edf5ff;
+}
+.form textarea { resize: vertical; }
+.actions, .prompts { flex-wrap: wrap; }
+.actions button, .prompts button {
+  border: 1px solid #415e76;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: #e0f5ff;
+  background: #142438;
+  font-size: .8rem;
+}
+.prompts button { padding: 4px 8px; }
+.prompts button[aria-pressed='true'] { border-color: #6ae8dc; color: #8bf4e8; }
+.actions .send { background: #79e9de; border-color: transparent; color: #092a37; font-weight: 800; }
+.actions button:focus-visible, .prompts button:focus-visible { outline: 2px solid #a8fff3; outline-offset: 2px; }
+.actions button:disabled { opacity: .55; cursor: default; }
+.error { margin: 0; color: #ffbfcc; font-size: .85rem; }
+.previewColumn h3 { font-size: .83rem; font-weight: 650; margin: 0 0 6px; }
+.preview { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border: 1px solid #3c5273; border-radius: 12px; }
+
+@media (max-width: 800px) { .workspace { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .stageContent, .beams { animation: none; } }

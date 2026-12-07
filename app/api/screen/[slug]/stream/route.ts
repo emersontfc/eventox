@@ -5,6 +5,8 @@ import { programKey } from '@/lib/event-program-server';
 import { readActiveProjection } from '@/lib/projection-server';
 import { recoverCameraScene } from '@/lib/live-camera-server';
 import { advanceScreenIfDue } from '@/lib/screen-scene-server';
+import { readPublicTableSpotlight } from '@/lib/table-spotlight-server';
+import { tableSpotlightScene } from '@/lib/table-spotlight';
 
 export const dynamic = 'force-dynamic';
 
@@ -94,6 +96,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
 
             const payload = JSON.stringify({
               settings,
+              tableSpotlight: settings?.activeSceneId === tableSpotlightScene ? readPublicTableSpotlight(event.id) : null,
               activeMessage: latestMsg || null,
               timestamp: Date.now(),
               version: currentVersion,

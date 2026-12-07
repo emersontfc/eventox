@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 
 export default function AccountForm({ destination, create }: { destination: string; create: boolean }) {
   const [register, setRegister] = useState(create);
+  const eventPanel = destination.split('?')[0];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -44,8 +45,8 @@ export default function AccountForm({ destination, create }: { destination: stri
       <button type="button" className="outline" disabled={busy} onClick={() => { setRegister(!register); setError(''); }}>
         {register ? 'Já tenho conta' : 'Criar conta'}
       </button>
-      {destination.endsWith('/organizar') && (
-        <p><a href={`${destination.slice(0, -'/organizar'.length)}?organizar=1`}>Entrar com o PIN do evento</a></p>
+      {eventPanel.endsWith('/organizar') && destination === eventPanel && (
+        <p><a href={`${eventPanel.slice(0, -'/organizar'.length)}?organizar=1`}>Entrar com o PIN do evento</a></p>
       )}
     </section>
   );

@@ -5,7 +5,7 @@ export default async function AccountPage({ searchParams }: {
 }) {
   const { continuar, criar } = await searchParams;
   const destination = typeof continuar === 'string' &&
-    /^\/(?:invite\/[a-f0-9]{48}|[a-z0-9-]+\/organizar)$/.test(continuar)
+    /^\/(?:invite\/[a-f0-9]{48}|[a-z0-9-]+\/organizar(?:\?tab=team)?)$/.test(continuar)
     ? continuar : '/dashboard';
 
   return (
