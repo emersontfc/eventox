@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import {
   emptyMenuSections, menuCategories, menuCategory, menuGroups,
-  type CustomMenuSection, type MenuCategory, type MenuGroup
+  type CustomMenuSection, type EffectiveMenuSection, type MenuCategory, type MenuGroup
 } from '../lib/menu-categories';
 
 export type MenuItem = {
@@ -208,8 +208,19 @@ const getCourseTiming = (catId: string, group: MenuGroup, label: string) => {
   }
 };
 
-export default function PublicEventMenu({ items, sections = emptyMenuSections }: { items: MenuItem[]; sections?: CustomMenuSection[] }) {
-  const categories = useMemo(() => [...menuCategories, ...sections], [sections]);
+export default function PublicEventMenu({
+  items,
+  sections = emptyMenuSections,
+  effectiveSections,
+}: {
+  items: MenuItem[];
+  sections?: CustomMenuSection[];
+  effectiveSections?: EffectiveMenuSection[];
+}) {
+  const categories = useMemo(
+    () => (effectiveSections && effectiveSections.length > 0 ? effectiveSections : [...menuCategories, ...sections]),
+    [effectiveSections, sections]
+  );
   const isFallback = items.length === 0;
   const rawList = isFallback ? DEFAULT_GALA_MENU : items;
 
@@ -223,7 +234,7 @@ export default function PublicEventMenu({ items, sections = emptyMenuSections }:
   // Filtered List
   const filteredItems = useMemo(() => {
     return rawList.filter(item => {
-      const cat = menuCategory(item.category, sections);
+      const cat = menuCategory(item.category, categories);
 
       // Group filter
       if (activeGroup !== 'todos' && cat.group !== activeGroup) return false;

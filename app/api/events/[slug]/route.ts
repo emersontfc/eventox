@@ -5,7 +5,7 @@ import { events, guestTables, guests, menuItems, playlist, galleryMedia, guestbo
 import { eq, and, count, desc, inArray, sql, ne, notExists, or, isNull } from 'drizzle-orm';
 import { hasGuestInvitation } from '../../../../lib/guest-invitation-server';
 import { EVENT_THEMES } from '../../../../lib/event-themes';
-import { readMenuSections } from '../../../../lib/menu-sections-server';
+import { readEffectiveMenuSections, readMenuSections } from '../../../../lib/menu-sections-server';
 import { isEventAdmin } from '../../../../lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,7 @@ function readPublishedMenu(eventId: number, db: ReturnType<typeof getDb>) {
     id: menuItems.id, name: menuItems.name, category: menuItems.category,
     description: menuItems.description, stock: menuItems.stock, unit: menuItems.unit,
   }).from(menuItems).where(and(eq(menuItems.eventId, eventId), eq(menuItems.available, true))).all();
-  return { menu, menuSections: readMenuSections(eventId, db) };
+  return { menu, menuSections: readMenuSections(eventId, db), effectiveSections: readEffectiveMenuSections(eventId, db) };
 }
 
 export async function GET(request: Request, context: { params: Promise<{ slug: string }> }) {

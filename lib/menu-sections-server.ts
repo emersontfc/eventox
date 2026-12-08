@@ -1,11 +1,44 @@
 import 'server-only';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { menuItems, menuSections } from '@/db/schema';
-import { menuCategories, type CustomMenuSection, type MenuGroup } from '@/lib/menu-categories';
+import { menuItems, menuSections, settings } from '@/db/schema';
+import {
+  menuCategories,
+  type CustomMenuSection,
+  type EffectiveMenuSection,
+  type MenuCategory,
+  type MenuGroup,
+} from '@/lib/menu-categories';
 
 const normalizeLabel = (value: string) =>
   value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt');
+
+type BaseSectionOverrides = {
+  renamed: Record<string, { label: string; group: MenuGroup }>;
+  deleted: string[];
+};
+
+const overridesKey = (eventId: number) => `menu-sections:overrides:${eventId}`;
+
+function readBaseSectionOverrides(eventId: number, db = getDb()): BaseSectionOverrides {
+  const row = db.select({ value: settings.value }).from(settings).where(eq(settings.key, overridesKey(eventId))).get();
+  if (!row?.value) return { renamed: {}, deleted: [] };
+  try {
+    const parsed = JSON.parse(row.value) as Partial<BaseSectionOverrides>;
+    return {
+      renamed: parsed.renamed && typeof parsed.renamed === 'object' ? parsed.renamed : {},
+      deleted: Array.isArray(parsed.deleted) ? parsed.deleted.map(String) : [],
+    };
+  } catch {
+    return { renamed: {}, deleted: [] };
+  }
+}
+
+function writeBaseSectionOverrides(eventId: number, data: BaseSectionOverrides, db = getDb()) {
+  const key = overridesKey(eventId);
+  const value = JSON.stringify(data);
+  db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+}
 
 function parseCustomSectionId(sectionId: string): number | null {
   const match = /^secao-(\d+)$/.exec(sectionId.trim());
@@ -21,9 +54,30 @@ export function readMenuSections(eventId: number, db = getDb()): CustomMenuSecti
   return rows.map(row => ({ ...row, id: `secao-${row.id}`, example: '' }));
 }
 
+export function readEffectiveMenuSections(eventId: number, db = getDb()): EffectiveMenuSection[] {
+  const overrides = readBaseSectionOverrides(eventId, db);
+  const deletedSet = new Set(overrides.deleted);
+  const baseSections: EffectiveMenuSection[] = menuCategories
+    .filter(cat => !deletedSet.has(cat.id))
+    .map(cat => {
+      const ov = overrides.renamed[cat.id];
+      return {
+        id: cat.id,
+        group: ov?.group === 'comidas' || ov?.group === 'bebidas' ? ov.group : cat.group,
+        label: ov?.label || cat.label,
+        example: cat.example,
+      };
+    });
+  const custom = readMenuSections(eventId, db);
+  return [...baseSections, ...custom];
+}
+
 export function createMenuSection(eventId: number, group: MenuGroup, label: string, db = getDb()) {
   const labelKey = normalizeLabel(label);
-  if (menuCategories.some(category => category.group === group && normalizeLabel(category.label) === labelKey)) return null;
+  const effective = readEffectiveMenuSections(eventId, db);
+  if (effective.some(category => category.group === group && normalizeLabel(category.label) === labelKey)) {
+    return null;
+  }
   return db.insert(menuSections).values({ eventId, group, label, labelKey })
     .onConflictDoNothing({ target: [menuSections.eventId, menuSections.group, menuSections.labelKey] })
     .returning({ id: menuSections.id }).get();
@@ -35,7 +89,24 @@ export function updateMenuSection(
   group: MenuGroup,
   label: string,
   db = getDb()
-): { ok: true; sectionId: `secao-${number}` } | { error: string; status: number } {
+): { ok: true; sectionId: MenuCategory } | { error: string; status: number } {
+  const labelKey = normalizeLabel(label);
+  const effective = readEffectiveMenuSections(eventId, db);
+  if (effective.some(cat => cat.id !== sectionId && cat.group === group && normalizeLabel(cat.label) === labelKey)) {
+    return { error: 'Já existe uma secção com este nome no grupo escolhido.', status: 409 };
+  }
+
+  const baseCat = menuCategories.find(c => c.id === sectionId);
+  if (baseCat) {
+    const overrides = readBaseSectionOverrides(eventId, db);
+    if (overrides.deleted.includes(sectionId)) {
+      return { error: 'Secção não encontrada.', status: 404 };
+    }
+    overrides.renamed[sectionId] = { label, group };
+    writeBaseSectionOverrides(eventId, overrides, db);
+    return { ok: true, sectionId: baseCat.id };
+  }
+
   const numId = parseCustomSectionId(sectionId);
   if (!numId) return { error: 'Secção inválida.', status: 400 };
 
@@ -45,11 +116,6 @@ export function updateMenuSection(
     .where(and(eq(menuSections.id, numId), eq(menuSections.eventId, eventId)))
     .get();
   if (!existing) return { error: 'Secção não encontrada.', status: 404 };
-
-  const labelKey = normalizeLabel(label);
-  if (menuCategories.some(category => category.group === group && normalizeLabel(category.label) === labelKey)) {
-    return { error: 'Já existe uma secção padrão com este nome no grupo escolhido.', status: 409 };
-  }
 
   const duplicate = db
     .select({ id: menuSections.id })
@@ -80,23 +146,40 @@ export function deleteMenuSection(
   sectionId: string,
   db = getDb()
 ): { ok: true } | { error: string; status: number } {
+  const effective = readEffectiveMenuSections(eventId, db);
+  const target = effective.find(s => s.id === sectionId);
+  if (!target) return { error: 'Secção não encontrada.', status: 404 };
+  if (effective.length <= 1) {
+    return { error: 'O cardápio precisa de ter pelo menos uma secção ativa.', status: 400 };
+  }
+
+  const remaining = effective.filter(s => s.id !== sectionId);
+  const fallback = remaining.find(s => s.group === target.group) ?? remaining[0];
+
+  const baseCat = menuCategories.find(c => c.id === sectionId);
+  if (baseCat) {
+    db.transaction((tx: ReturnType<typeof getDb>) => {
+      tx.update(menuItems)
+        .set({ category: fallback.id })
+        .where(and(eq(menuItems.eventId, eventId), eq(menuItems.category, sectionId)))
+        .run();
+      const overrides = readBaseSectionOverrides(eventId, tx);
+      if (!overrides.deleted.includes(sectionId)) {
+        overrides.deleted.push(sectionId);
+      }
+      delete overrides.renamed[sectionId];
+      writeBaseSectionOverrides(eventId, overrides, tx);
+    }, { behavior: 'immediate' });
+    return { ok: true };
+  }
+
   const numId = parseCustomSectionId(sectionId);
   if (!numId) return { error: 'Secção inválida.', status: 400 };
 
-  const existing = db
-    .select({ id: menuSections.id, group: menuSections.group })
-    .from(menuSections)
-    .where(and(eq(menuSections.id, numId), eq(menuSections.eventId, eventId)))
-    .get();
-  if (!existing) return { error: 'Secção não encontrada.', status: 404 };
-
-  const fallbackCategory = existing.group === 'comidas' ? 'prato_principal' : 'bebida';
-  const storedCategory = `secao-${numId}`;
-
   db.transaction((tx: ReturnType<typeof getDb>) => {
     tx.update(menuItems)
-      .set({ category: fallbackCategory })
-      .where(and(eq(menuItems.eventId, eventId), eq(menuItems.category, storedCategory)))
+      .set({ category: fallback.id })
+      .where(and(eq(menuItems.eventId, eventId), eq(menuItems.category, sectionId)))
       .run();
     tx.delete(menuSections)
       .where(and(eq(menuSections.id, numId), eq(menuSections.eventId, eventId)))

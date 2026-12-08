@@ -1,4 +1,4 @@
-import { createMenuSection, deleteMenuSection, readMenuSections, updateMenuSection } from '../../../lib/menu-sections-server';
+import { createMenuSection, deleteMenuSection, readEffectiveMenuSections, readMenuSections, updateMenuSection } from '../../../lib/menu-sections-server';
 import { menuCategoryId } from '../../../lib/menu-categories';
 import { NextResponse } from 'next/server';
 import { getEventMembershipContext } from '../../../lib/auth';
@@ -42,7 +42,14 @@ export async function GET(req: Request) {
         status: guests.status,
       }).from(guests).where(and(eq(guests.eventId, eventId), isNull(guests.deletedAt))) : [],
     ]);
-    return NextResponse.json({ items, orders: requests, songs, guests: guestList, menuSections: hospitality ? readMenuSections(eventId, db) : [] });
+    return NextResponse.json({
+      items,
+      orders: requests,
+      songs,
+      guests: guestList,
+      menuSections: hospitality ? readMenuSections(eventId, db) : [],
+      effectiveSections: hospitality ? readEffectiveMenuSections(eventId, db) : [],
+    });
   } catch {
     return fail('Não foi possível carregar o serviço.', 500);
   }
@@ -106,7 +113,7 @@ export async function POST(req: Request) {
     }
     if (action === 'item-save') {
       const id = idOf(body.id), name = clean(body.name, 140);
-      const category = menuCategoryId(clean(body.category, 30).toLowerCase(), readMenuSections(eventId, db));
+      const category = menuCategoryId(clean(body.category, 30).toLowerCase(), readEffectiveMenuSections(eventId, db));
 
       const stock = idOf(body.stock);
       const unit = clean(body.unit, 30) || 'unidade';

@@ -4004,6 +4004,80 @@ body:has(.organizer-drawer[open]) {
   background: #fdebec;
 }
 
+.menu-sections-manager-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.menu-sections-manager-group h3 {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #69535f;
+}
+
+.menu-sections-manager-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  border: 1px solid #e9dfe4;
+  background: #faf7f9;
+}
+
+.menu-sections-manager-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.menu-sections-manager-info strong {
+  display: block;
+  font-size: 0.92rem;
+  color: #2d1b24;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-sections-manager-info span {
+  font-size: 0.78rem;
+  color: #69535f;
+}
+
+.menu-sections-manager-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.menu-sections-manager-actions .outline {
+  min-height: 36px;
+  padding: 5px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 520px) {
+  .menu-sections-manager-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .menu-sections-manager-actions {
+    justify-content: flex-end;
+  }
+}
+
 .menu-index-group {
   margin: 9px 0 0;
   padding-top: 8px;

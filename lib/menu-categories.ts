@@ -18,6 +18,7 @@ export const menuCategories = [
 type BaseMenuCategory = typeof menuCategories[number]['id'];
 export type CustomMenuSection = { id: `secao-${number}`; group: MenuGroup; label: string; example: string };
 export type MenuCategory = BaseMenuCategory | CustomMenuSection['id'];
+export type EffectiveMenuSection = { id: MenuCategory; group: MenuGroup; label: string; example: string };
 
 
 const storedCategories: Record<string, BaseMenuCategory> = {
@@ -26,14 +27,20 @@ const storedCategories: Record<string, BaseMenuCategory> = {
   bebida: 'bebida', cocktails: 'cocktails', bar: 'bar',
 };
 
-export function menuCategoryId(category: string, sections: CustomMenuSection[] = []): MenuCategory | undefined {
+export function menuCategoryId(
+  category: string,
+  sections: ReadonlyArray<{ id: string }> = []
+): MenuCategory | undefined {
   return Object.hasOwn(storedCategories, category) ? storedCategories[category] :
-    sections.find(section => section.id === category)?.id;
+    (sections.find(section => section.id === category)?.id as MenuCategory | undefined);
 }
 
-export function menuCategory(category: string, sections: CustomMenuSection[] = []) {
+export function menuCategory(
+  category: string,
+  sections: ReadonlyArray<EffectiveMenuSection> = []
+) {
   const id = menuCategoryId(category, sections) ?? 'prato_principal';
-  return [...menuCategories, ...sections].find(option => option.id === id)!;
+  return [...sections, ...menuCategories].find(option => option.id === id) ?? menuCategories[1];
 }
 
 export const emptyMenuSections: CustomMenuSection[] = [];
