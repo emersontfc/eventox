@@ -4,6 +4,8 @@ import type { StudioSlide } from './studio-slides';
 
 export const rundownScenes = [
   { id: 'welcome', title: 'Boas-vindas' },
+  { id: 'drama_countdown', title: 'Contagem Regressiva (Drama / Palco)' },
+  { id: 'custom_stage', title: 'Cena Personalizável' },
   ...galaScenes,
   { id: 'gallery_mural', title: 'Galeria Live' },
   { id: 'wordcloud', title: 'Nuvem de Palavras' },

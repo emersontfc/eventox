@@ -17,6 +17,7 @@ import { recoverCameraScene } from '@/lib/live-camera-server';
 import { readLiveSlides } from '@/lib/studio-slides-server';
 import { readPublicTableSpotlight } from '@/lib/table-spotlight-server';
 import { tableSpotlightScene } from '@/lib/table-spotlight';
+import { readCustomCountdown, readCustomStage } from '@/lib/studio-custom-scenes-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -260,6 +261,8 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       projection: readActiveProjection(event, timestamp),
       tableSpotlight: settings.activeSceneId === tableSpotlightScene ? readPublicTableSpotlight(event.id) : null,
       liveSlides: settings.activeSceneId === 'slides' ? readLiveSlides(event.id) : null,
+      customCountdown: readCustomCountdown(event.id, db),
+      customStage: readCustomStage(event.id, db),
       liveProgram: readLiveProgram(event.id, program),
       livePoll: (previewOnly ? query.get('scene') ?? settings.activeSceneId : settings.activeSceneId) === 'poll' ? getScreenLivePoll(event.id) : null,
       event: {

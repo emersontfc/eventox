@@ -1,0 +1,681 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import {
+  Clock, Play, Pause, RotateCcw, Radio, Sparkles, ImagePlus, Trash2, CheckCircle2, Palette,
+} from 'lucide-react';
+import {
+  CUSTOM_STAGE_PRESETS,
+  DEFAULT_CUSTOM_COUNTDOWN,
+  DEFAULT_CUSTOM_STAGE,
+  computeCountdownRemaining,
+  type CustomCountdownConfig,
+  type CustomStageConfig,
+} from '@/lib/studio-custom-scenes';
+
+interface Props {
+  slug: string;
+  activeSceneId?: string;
+  onUpdated?: () => void;
+}
+
+export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated }: Props) {
+  const [subTab, setSubTab] = useState<'countdown' | 'stage'>('countdown');
+  const [countdown, setCountdown] = useState<CustomCountdownConfig>(DEFAULT_CUSTOM_COUNTDOWN);
+  const [stage, setStage] = useState<CustomStageConfig>(DEFAULT_CUSTOM_STAGE);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/events/${encodeURIComponent(slug)}/custom-scene`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw: unknown) => {
+        if (cancelled || !raw) return;
+        const data = raw as { countdown?: CustomCountdownConfig; stage?: CustomStageConfig };
+        if (data.countdown) setCountdown(data.countdown);
+        if (data.stage) setStage(data.stage);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  useEffect(() => {
+    if (countdown.status !== 'running') return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [countdown.status]);
+
+  const showToast = (msg: string) => {
+    setErrorMsg(null);
+    setStatusMsg(msg);
+    window.setTimeout(() => setStatusMsg(null), 3500);
+  };
+
+  const sendCountdown = async (action: string, publishToScreen = false, overrideConfig?: Partial<CustomCountdownConfig>) => {
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/events/${encodeURIComponent(slug)}/custom-scene`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target: 'countdown',
+          action,
+          publishToScreen,
+          config: overrideConfig ? { ...countdown, ...overrideConfig } : countdown,
+        }),
+      });
+      const json = (await res.json()) as { countdown?: CustomCountdownConfig; error?: string };
+      if (!res.ok) throw new Error(json.error || 'Erro ao atualizar contagem.');
+      if (json.countdown) setCountdown(json.countdown);
+      onUpdated?.();
+      showToast(publishToScreen ? 'Contagem enviada para o ecrã principal!' : 'Contagem regressiva atualizada.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao guardar.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sendStage = async (publishToScreen = false, overrideConfig?: CustomStageConfig) => {
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/events/${encodeURIComponent(slug)}/custom-scene`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target: 'stage',
+          action: publishToScreen ? 'publish' : 'save',
+          publishToScreen,
+          config: overrideConfig || stage,
+        }),
+      });
+      const json = (await res.json()) as { stage?: CustomStageConfig; error?: string };
+      if (!res.ok) throw new Error(json.error || 'Erro ao guardar cena.');
+      if (json.stage) setStage(json.stage);
+      onUpdated?.();
+      showToast(publishToScreen ? 'Cena personalizada no ar!' : 'Cena personalizada guardada.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao guardar cena.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleImageUpload = async (file: File) => {
+    setUploading(true);
+    setErrorMsg(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch(`/api/events/${encodeURIComponent(slug)}/custom-scene`, {
+        method: 'POST',
+        body: form,
+      });
+      const json = (await res.json()) as { imageUrl?: string; error?: string };
+      if (!res.ok || !json.imageUrl) throw new Error(json.error || 'Falha no upload da imagem.');
+      setStage((prev) => ({ ...prev, imageUrl: json.imageUrl! }));
+      showToast('Imagem carregada! Clica em "Guardar" ou "Colocar no Ar".');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao carregar imagem.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const { remaining, finished } = computeCountdownRemaining(countdown, nowMs);
+  const remMins = Math.floor(remaining / 60);
+  const remSecs = remaining % 60;
+  const formattedRem = `${String(remMins).padStart(2, '0')}:${String(remSecs).padStart(2, '0')}`;
+
+  if (loading) {
+    return <div className="p-6 text-sm text-neutral-400">A carregar cenas criativas…</div>;
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Sub-navigation */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab('countdown')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              subTab === 'countdown'
+                ? 'bg-amber-500 text-slate-950 shadow-lg'
+                : 'bg-white/5 text-neutral-300 hover:bg-white/10 border border-white/10'
+            }`}
+          >
+            <Clock size={15} /> Contagem Regressiva (Drama / Palco)
+            {activeSceneId === 'drama_countdown' && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px]">NO AR</span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('stage')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              subTab === 'stage'
+                ? 'bg-amber-500 text-slate-950 shadow-lg'
+                : 'bg-white/5 text-neutral-300 hover:bg-white/10 border border-white/10'
+            }`}
+          >
+            <Sparkles size={15} /> Cena Totalmente Personalizável
+            {activeSceneId === 'custom_stage' && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px]">NO AR</span>
+            )}
+          </button>
+        </div>
+
+        {statusMsg && (
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-3 py-1.5 rounded-lg">
+            <CheckCircle2 size={14} /> {statusMsg}
+          </span>
+        )}
+      </div>
+
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* SUBTAB 1: CUSTOM COUNTDOWN */}
+      {subTab === 'countdown' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 space-y-4 p-5 rounded-2xl bg-slate-900/70 border border-white/10">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+                Configurar Contagem Regressiva
+              </h3>
+              <span className="text-xs font-mono text-amber-300">
+                {Math.floor(countdown.durationSeconds / 60)}m {countdown.durationSeconds % 60}s
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Etiqueta / Selo Superior</span>
+                <input
+                  type="text"
+                  value={countdown.badge}
+                  onChange={(e) => setCountdown({ ...countdown, badge: e.target.value })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                  placeholder="✦ ESTREIA EM DIRETO ✦"
+                />
+              </label>
+
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Estilo Visual</span>
+                <select
+                  value={countdown.style}
+                  onChange={(e) => setCountdown({ ...countdown, style: e.target.value as CustomCountdownConfig['style'] })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                >
+                  <option value="cinema">Anel Cinematográfico</option>
+                  <option value="pulse">Anel com Pulso Dourado</option>
+                  <option value="minimal">Minimalista (Números Grandes)</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block text-xs text-neutral-300 space-y-1">
+              <span>Título Principal</span>
+              <input
+                type="text"
+                value={countdown.title}
+                onChange={(e) => setCountdown({ ...countdown, title: e.target.value })}
+                className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                placeholder="Ex: Transmissão do Drama Introdutório"
+              />
+            </label>
+
+            <label className="block text-xs text-neutral-300 space-y-1">
+              <span>Subtítulo / Instrução ao Público</span>
+              <input
+                type="text"
+                value={countdown.subtitle}
+                onChange={(e) => setCountdown({ ...countdown, subtitle: e.target.value })}
+                className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+              />
+            </label>
+
+            <div className="space-y-2">
+              <span className="text-xs text-neutral-300 block">Duração da Contagem</span>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: '30s', sec: 30 },
+                  { label: '1 min', sec: 60 },
+                  { label: '2 min', sec: 120 },
+                  { label: '3 min', sec: 180 },
+                  { label: '5 min', sec: 300 },
+                  { label: '10 min', sec: 600 },
+                ].map((preset) => (
+                  <button
+                    key={preset.sec}
+                    type="button"
+                    onClick={() => setCountdown({ ...countdown, durationSeconds: preset.sec, status: 'idle', startedAt: null, remainingWhenPaused: null })}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                      countdown.durationSeconds === preset.sec
+                        ? 'bg-amber-500 text-slate-950 border-amber-400'
+                        : 'bg-white/5 text-neutral-300 border-white/15 hover:bg-white/10'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                <div className="inline-flex items-center gap-1.5 ml-auto">
+                  <input
+                    type="number"
+                    min={5}
+                    max={7200}
+                    value={countdown.durationSeconds}
+                    onChange={(e) =>
+                      setCountdown({
+                        ...countdown,
+                        durationSeconds: Math.max(5, Math.min(7200, Number(e.target.value) || 60)),
+                        status: 'idle',
+                        startedAt: null,
+                        remainingWhenPaused: null,
+                      })
+                    }
+                    className="w-20 rounded-lg bg-slate-950 border border-white/15 px-2.5 py-1.5 text-xs text-white font-mono"
+                  />
+                  <span className="text-xs text-neutral-400">seg</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Título ao Terminar (00:00)</span>
+                <input
+                  type="text"
+                  value={countdown.finishedTitle}
+                  onChange={(e) => setCountdown({ ...countdown, finishedTitle: e.target.value })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                />
+              </label>
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Mensagem ao Terminar</span>
+                <input
+                  type="text"
+                  value={countdown.finishedSubtitle}
+                  onChange={(e) => setCountdown({ ...countdown, finishedSubtitle: e.target.value })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 pt-1">
+              <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
+                <span>Fundo</span>
+                <input
+                  type="color"
+                  value={countdown.bgColor}
+                  onChange={(e) => setCountdown({ ...countdown, bgColor: e.target.value })}
+                  className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+                />
+              </label>
+              <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
+                <span>Destaque</span>
+                <input
+                  type="color"
+                  value={countdown.accentColor}
+                  onChange={(e) => setCountdown({ ...countdown, accentColor: e.target.value })}
+                  className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+                />
+              </label>
+              <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
+                <span>Texto</span>
+                <input
+                  type="color"
+                  value={countdown.textColor}
+                  onChange={(e) => setCountdown({ ...countdown, textColor: e.target.value })}
+                  className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Live Transport & Preview Card */}
+          <div className="lg:col-span-5 space-y-4 p-5 rounded-2xl bg-slate-900/70 border border-white/10 flex flex-col justify-between">
+            <div className="space-y-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block">
+                Controlo em Direto
+              </span>
+              <div
+                className="p-6 rounded-2xl border border-white/15 text-center space-y-2"
+                style={{
+                  background: `radial-gradient(circle at top, ${countdown.accentColor}22 0%, ${countdown.bgColor} 78%)`,
+                  color: countdown.textColor,
+                }}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-widest block" style={{ color: countdown.accentColor }}>
+                  {countdown.badge}
+                </span>
+                <strong className="text-lg font-serif block">{finished ? countdown.finishedTitle : countdown.title}</strong>
+                <div className="text-5xl font-mono font-black py-2" style={{ color: countdown.accentColor }}>
+                  {formattedRem}
+                </div>
+                <span className="text-xs opacity-80 block">
+                  Estado: <b>{countdown.status === 'running' ? 'A decorrer' : countdown.status === 'paused' ? 'Pausado' : finished ? 'Concluído' : 'Pronto'}</b>
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void sendCountdown('start', true)}
+                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Play size={16} /> Iniciar Contagem &amp; Colocar no Ar
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                {countdown.status === 'running' ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void sendCountdown('pause')}
+                    className="py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Pause size={14} /> Pausar
+                  </button>
+                ) : countdown.status === 'paused' ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void sendCountdown('resume')}
+                    className="py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Play size={14} /> Retomar
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void sendCountdown('save', false)}
+                    className="py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    Guardar Config
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void sendCountdown('reset')}
+                  className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-neutral-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw size={14} /> Reiniciar
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void sendCountdown('publish', true)}
+                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Radio size={15} /> Só Colocar Cena no Ar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 2: FULLY CUSTOMIZABLE STAGE SCENE */}
+      {subTab === 'stage' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 space-y-4 p-5 rounded-2xl bg-slate-900/70 border border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+                Editor de Cena Personalizável
+              </h3>
+              <div className="flex flex-wrap gap-1.5">
+                {CUSTOM_STAGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setStage((prev) => ({ ...prev, ...preset.config }))}
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-amber-500/20 border border-white/15 text-[11px] text-amber-200 font-semibold cursor-pointer"
+                  >
+                    ✦ {preset.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Etiqueta / Badge</span>
+                <input
+                  type="text"
+                  value={stage.badge}
+                  onChange={(e) => setStage({ ...stage, badge: e.target.value })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                />
+              </label>
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Rodapé (opcional)</span>
+                <input
+                  type="text"
+                  value={stage.footer}
+                  onChange={(e) => setStage({ ...stage, footer: e.target.value })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                />
+              </label>
+            </div>
+
+            <label className="block text-xs text-neutral-300 space-y-1">
+              <span>Título Principal</span>
+              <input
+                type="text"
+                value={stage.title}
+                onChange={(e) => setStage({ ...stage, title: e.target.value })}
+                className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+              />
+            </label>
+
+            <label className="block text-xs text-neutral-300 space-y-1">
+              <span>Texto / Subtítulo</span>
+              <textarea
+                rows={3}
+                value={stage.subtitle}
+                onChange={(e) => setStage({ ...stage, subtitle: e.target.value })}
+                className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+              />
+            </label>
+
+            {/* Image Upload / URL */}
+            <div className="space-y-2 p-3.5 rounded-xl bg-slate-950/70 border border-white/10">
+              <span className="text-xs font-semibold text-neutral-200 block">Imagem da Cena (opcional)</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-bold cursor-pointer">
+                  <ImagePlus size={15} /> {uploading ? 'A carregar…' : 'Carregar Imagem'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="hidden"
+                    disabled={uploading}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleImageUpload(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <input
+                  type="url"
+                  value={stage.imageUrl}
+                  onChange={(e) => setStage({ ...stage, imageUrl: e.target.value })}
+                  placeholder="Ou cola o URL de uma imagem…"
+                  className="flex-1 min-w-[180px] rounded-xl bg-slate-900 border border-white/15 px-3 py-2 text-xs text-white"
+                />
+                {stage.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setStage({ ...stage, imageUrl: '' })}
+                    className="p-2 rounded-xl bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 cursor-pointer"
+                    title="Remover imagem"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Layout & Animation */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Disposição (Layout)</span>
+                <select
+                  value={stage.layout}
+                  onChange={(e) => setStage({ ...stage, layout: e.target.value as CustomStageConfig['layout'] })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                >
+                  <option value="hero_center">Centro Elegante</option>
+                  <option value="split_left">Imagem à Esquerda + Texto</option>
+                  <option value="split_right">Texto + Imagem à Direita</option>
+                  <option value="backdrop_cinema">Fundo Cinematográfico (Tela Cheia)</option>
+                </select>
+              </label>
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Animação</span>
+                <select
+                  value={stage.animation}
+                  onChange={(e) => setStage({ ...stage, animation: e.target.value as CustomStageConfig['animation'] })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                >
+                  <option value="fade_zoom">Zoom Suave (Cinema)</option>
+                  <option value="slide_up">Deslizar para Cima</option>
+                  <option value="ken_burns">Ken Burns (Imagem Viva)</option>
+                  <option value="glow_pulse">Pulso Dourado</option>
+                </select>
+              </label>
+            </div>
+
+            {/* Colors */}
+            <div className="space-y-2">
+              <span className="text-xs text-neutral-300 flex items-center gap-1.5">
+                <Palette size={14} className="text-amber-400" /> Paleta de Cores da Cena
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {[
+                  { label: 'Fundo 1', key: 'bgColor' as const },
+                  { label: 'Fundo 2', key: 'bgSecondaryColor' as const },
+                  { label: 'Destaque', key: 'accentColor' as const },
+                  { label: 'Texto', key: 'textColor' as const },
+                ].map((c) => (
+                  <label
+                    key={c.key}
+                    className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2"
+                  >
+                    <span>{c.label}</span>
+                    <input
+                      type="color"
+                      value={stage[c.key]}
+                      onChange={(e) => setStage({ ...stage, [c.key]: e.target.value })}
+                      className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={stage.showParticles}
+                onChange={(e) => setStage({ ...stage, showParticles: e.target.checked })}
+              />
+              Mostrar luzes ambientais animadas no fundo
+            </label>
+          </div>
+
+          {/* Live Mini Preview + Publish */}
+          <div className="lg:col-span-5 space-y-4 p-5 rounded-2xl bg-slate-900/70 border border-white/10 flex flex-col justify-between">
+            <div className="space-y-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block">
+                Pré-visualização
+              </span>
+              <div
+                className="relative rounded-2xl border border-white/15 p-6 min-h-[240px] flex flex-col items-center justify-center text-center overflow-hidden space-y-2"
+                style={{
+                  background: `linear-gradient(135deg, ${stage.bgColor} 0%, ${stage.bgSecondaryColor} 100%)`,
+                  color: stage.textColor,
+                }}
+              >
+                {stage.imageUrl && stage.layout === 'backdrop_cinema' && (
+                  <img
+                    src={stage.imageUrl}
+                    alt=""
+                    className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
+                  />
+                )}
+                <div className="relative z-10 space-y-2 max-w-full">
+                  {stage.badge && (
+                    <span
+                      className="inline-block px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-widest border"
+                      style={{ color: stage.accentColor, borderColor: stage.accentColor }}
+                    >
+                      {stage.badge}
+                    </span>
+                  )}
+                  <h4 className="text-xl font-serif font-bold">{stage.title}</h4>
+                  {stage.imageUrl && stage.layout !== 'backdrop_cinema' && (
+                    <img
+                      src={stage.imageUrl}
+                      alt=""
+                      className="w-36 h-24 object-cover rounded-xl mx-auto border"
+                      style={{ borderColor: stage.accentColor }}
+                    />
+                  )}
+                  <p className="text-xs opacity-90 line-clamp-3">{stage.subtitle}</p>
+                  {stage.footer && (
+                    <span className="text-[10px] uppercase tracking-widest block pt-1" style={{ color: stage.accentColor }}>
+                      {stage.footer}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void sendStage(true)}
+                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Radio size={16} /> Guardar &amp; Colocar no Ar Agora
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void sendStage(false)}
+                className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs cursor-pointer"
+              >
+                Só Guardar Rascunho
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

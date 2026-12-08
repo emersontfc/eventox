@@ -85,7 +85,11 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
             .where(eq(siteSettings.key, `event-program:live:${event.id}`)).get()?.value;
           const arrivalsOrder = db.select({ value: siteSettings.value }).from(siteSettings)
             .where(eq(siteSettings.key, `arrivals:order:${event.id}`)).get()?.value ?? null;
-          const contentSignature = JSON.stringify([projection, gallery, schedule, liveProg, arrivalsOrder]);
+          const customCountdownSig = db.select({ value: siteSettings.value }).from(siteSettings)
+            .where(eq(siteSettings.key, `studio:custom-countdown:${event.id}`)).get()?.value ?? null;
+          const customStageSig = db.select({ value: siteSettings.value }).from(siteSettings)
+            .where(eq(siteSettings.key, `studio:custom-stage:${event.id}`)).get()?.value ?? null;
+          const contentSignature = JSON.stringify([projection, gallery, schedule, liveProg, arrivalsOrder, customCountdownSig, customStageSig]);
           const contentChanged = contentSignature !== lastContentSignature;
 
           if (isSettingsChanged || isMsgChanged || isGameChanged || contentChanged) {

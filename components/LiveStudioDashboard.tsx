@@ -16,6 +16,7 @@ import { liveCameraScene } from '@/lib/live-camera';
 import { tableSpotlightScene } from '@/lib/table-spotlight';
 import TableSpotlightPanel from './TableSpotlightPanel';
 import StudioSlidesPanel from './StudioSlidesPanel';
+import CustomSceneStudioPanel from './CustomSceneStudioPanel';
 import PollOperatorPanel from './PollOperatorPanel';
 import QuizQuestionEditor from './QuizQuestionEditor';
 import { useLiveRefresh } from '@/hooks/use-live-refresh';
@@ -69,6 +70,8 @@ interface GameSession {
 
 const sceneLibrary = [
   ...galaScenes,
+  { id: 'drama_countdown', title: 'Contagem Drama / Palco', desc: 'Cronómetro personalizável para estreia', duration: 180, icon: '⏱️' },
+  { id: 'custom_stage', title: 'Cena Personalizável', desc: 'Textos, imagem, cores e animações', duration: 20, icon: '🎨' },
   { id: 'welcome', title: 'Boas-vindas', desc: 'Abertura oficial e anfitrião', duration: 15, icon: '✦' },
   { id: 'countdown', title: 'Contagem Regressiva', desc: 'Cronómetro oficial da noite', duration: 15, icon: '⏳' },
   { id: 'arrivals', title: 'Chegadas Recentes', desc: 'Acolhimento aos convidados', duration: 15, icon: '✨' },
@@ -121,7 +124,7 @@ function StudioMonitor({ slug, title, sceneId }: { slug: string; title: string; 
 
 export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [cameraTable, setCameraTable] = useState<{ name: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<'monitor' | 'projection' | 'program' | 'polls' | 'slides' | 'camera' | 'tables-live' | 'games' | 'interactions' | 'messages'>('monitor');
+  const [activeTab, setActiveTab] = useState<'monitor' | 'custom-scenes' | 'projection' | 'program' | 'polls' | 'slides' | 'camera' | 'tables-live' | 'games' | 'interactions' | 'messages'>('monitor');
   const [wordEntries, setWordEntries] = useState<WordCloudEntry[] | null>(null);
   const [wordCloudError, setWordCloudError] = useState('');
   const [moderatingWord, setModeratingWord] = useState<number | null>(null);
@@ -936,6 +939,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       <nav className="studio-tabs" aria-label="Secções do Estúdio Live">
         {([
           { id: 'monitor', label: 'Avisos & Som', icon: Monitor },
+          { id: 'custom-scenes', label: 'Cenas Criativas', icon: Sparkles },
           { id: 'projection', label: 'Projeção', icon: Eye },
           { id: 'program', label: 'Roteiro de palco', icon: CalendarDays },
           { id: 'slides', label: 'Slides', icon: Film },
@@ -1033,6 +1037,13 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         </div>
       )}
 
+      {activeTab === 'custom-scenes' && (
+        <CustomSceneStudioPanel
+          slug={slug}
+          activeSceneId={screenData?.settings?.activeSceneId}
+          onUpdated={() => void loadStudioState()}
+        />
+      )}
       {activeTab === 'projection' && <ProjectionQueue slug={slug} />}
       {activeTab === 'program' && <LiveProgramControl slug={slug} />}
       <div hidden={activeTab !== 'camera'}><CameraStudioPanel slug={slug} captionTable={cameraTable} /></div>

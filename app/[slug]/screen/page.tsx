@@ -13,6 +13,13 @@ import { tableSpotlightScene, type TableSpotlight } from '@/lib/table-spotlight'
 import TableSpotlightStage from '@/components/TableSpotlightStage';
 import GalaStageScene from '@/components/GalaStageScene';
 import { getGalaScene, type GalaScene } from '@/lib/gala-scenes';
+import { CustomCountdownStage, CustomStageCanvas } from '@/components/CustomScenesRenderer';
+import {
+  customCountdownScene,
+  customStageScene,
+  type CustomCountdownConfig,
+  type CustomStageConfig,
+} from '@/lib/studio-custom-scenes';
 import { wordCloudJoinPath } from '@/lib/word-cloud';
 import sceneStyles from '@/components/screen-scene.module.css';
 
@@ -30,6 +37,8 @@ const WORDS_PER_PAGE = 6;
 interface ScreenData {
   tableSpotlight?: TableSpotlight | null;
   liveSlides?: LiveSlides | null;
+  customCountdown?: CustomCountdownConfig | null;
+  customStage?: CustomStageConfig | null;
   projection?: ActiveProjection | null;
   liveProgram?: PublicLiveProgram | null;
   livePoll?: LivePoll | null;
@@ -681,7 +690,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         data-scene={currentSceneType}
         data-theme={settings.theme}
       >
-        {!galaScene && currentSceneType !== liveCameraScene && currentSceneType !== tableSpotlightScene && currentSceneType !== 'slides' && (
+        {!galaScene && currentSceneType !== liveCameraScene && currentSceneType !== tableSpotlightScene && currentSceneType !== 'slides' && currentSceneType !== customCountdownScene && currentSceneType !== customStageScene && (
           <div key={`backdrop:${currentSceneType}`} className={sceneStyles.backdrop} data-scene={currentSceneType} aria-hidden="true">
             <div className={sceneStyles.motif} />
           </div>
@@ -689,6 +698,18 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
         {galaScene && (
           <GalaStageScene key={galaScene.id} scene={galaScene} eventTitle={event.title} hostName={event.hostName} />
+        )}
+
+        {currentSceneType === customCountdownScene && screenData?.customCountdown && (
+          <div className="absolute inset-0">
+            <CustomCountdownStage config={screenData.customCountdown} />
+          </div>
+        )}
+
+        {currentSceneType === customStageScene && screenData?.customStage && (
+          <div className="absolute inset-0">
+            <CustomStageCanvas config={screenData.customStage} />
+          </div>
         )}
 
         {currentSceneType === tableSpotlightScene && (
