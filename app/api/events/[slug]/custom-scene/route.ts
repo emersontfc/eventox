@@ -140,9 +140,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         accentColor: cleanColor(incoming.accentColor, current.accentColor),
         bgColor: cleanColor(incoming.bgColor, current.bgColor),
         textColor: cleanColor(incoming.textColor, current.textColor),
-        style: incoming.style === 'minimal' || incoming.style === 'pulse' || incoming.style === 'cinema'
-          ? incoming.style
-          : current.style,
+        style:
+          incoming.style === 'minimal' ||
+          incoming.style === 'pulse' ||
+          incoming.style === 'cinema' ||
+          incoming.style === 'flip_cards' ||
+          incoming.style === 'neon_bar'
+            ? incoming.style
+            : current.style,
       };
 
       const act = body.action || 'save';
@@ -181,9 +186,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         layout: incoming.layout === 'hero_center' || incoming.layout === 'split_left' || incoming.layout === 'split_right' || incoming.layout === 'backdrop_cinema'
           ? incoming.layout
           : current.layout,
-        animation: incoming.animation === 'fade_zoom' || incoming.animation === 'slide_up' || incoming.animation === 'ken_burns' || incoming.animation === 'glow_pulse'
-          ? incoming.animation
-          : current.animation,
+        cardStyle:
+          incoming.cardStyle === 'clean' ||
+          incoming.cardStyle === 'luxury_frame' ||
+          incoming.cardStyle === 'glass_card' ||
+          incoming.cardStyle === 'spotlight_stage'
+            ? incoming.cardStyle
+            : current.cardStyle,
+        animation:
+          incoming.animation === 'fade_zoom' ||
+          incoming.animation === 'slide_up' ||
+          incoming.animation === 'ken_burns' ||
+          incoming.animation === 'glow_pulse' ||
+          incoming.animation === 'float_gentle'
+            ? incoming.animation
+            : current.animation,
         bgColor: cleanColor(incoming.bgColor, current.bgColor),
         bgSecondaryColor: cleanColor(incoming.bgSecondaryColor, current.bgSecondaryColor),
         accentColor: cleanColor(incoming.accentColor, current.accentColor),

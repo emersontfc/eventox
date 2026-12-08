@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Clock, Play, Pause, RotateCcw, Radio, Sparkles, ImagePlus, Trash2, CheckCircle2, Palette,
+  Clock, Play, Pause, RotateCcw, Radio, Sparkles, ImagePlus, Trash2, CheckCircle2, Palette, LayoutTemplate,
 } from 'lucide-react';
 import {
+  CUSTOM_COUNTDOWN_PRESETS,
+  CUSTOM_SCENE_PALETTES,
   CUSTOM_STAGE_PRESETS,
   DEFAULT_CUSTOM_COUNTDOWN,
   DEFAULT_CUSTOM_STAGE,
@@ -12,11 +14,49 @@ import {
   type CustomCountdownConfig,
   type CustomStageConfig,
 } from '@/lib/studio-custom-scenes';
+import { CustomCountdownStage, CustomStageCanvas } from './CustomScenesRenderer';
 
 interface Props {
   slug: string;
   activeSceneId?: string;
   onUpdated?: () => void;
+}
+
+function ScaledStagePreview({ children }: { children: React.ReactNode }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.32);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) {
+        setScale(entry.contentRect.width / 1280);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl"
+      style={{ aspectRatio: '16 / 9' }}
+    >
+      <div
+        style={{
+          width: 1280,
+          height: 720,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+          pointerEvents: 'none',
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated }: Props) {
@@ -37,8 +77,8 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
       .then((raw: unknown) => {
         if (cancelled || !raw) return;
         const data = raw as { countdown?: CustomCountdownConfig; stage?: CustomStageConfig };
-        if (data.countdown) setCountdown(data.countdown);
-        if (data.stage) setStage(data.stage);
+        if (data.countdown) setCountdown({ ...DEFAULT_CUSTOM_COUNTDOWN, ...data.countdown });
+        if (data.stage) setStage({ ...DEFAULT_CUSTOM_STAGE, ...data.stage });
       })
       .catch(() => {})
       .finally(() => {
@@ -77,7 +117,7 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
       });
       const json = (await res.json()) as { countdown?: CustomCountdownConfig; error?: string };
       if (!res.ok) throw new Error(json.error || 'Erro ao atualizar contagem.');
-      if (json.countdown) setCountdown(json.countdown);
+      if (json.countdown) setCountdown({ ...DEFAULT_CUSTOM_COUNTDOWN, ...json.countdown });
       onUpdated?.();
       showToast(publishToScreen ? 'Contagem enviada para o ecrã principal!' : 'Contagem regressiva atualizada.');
     } catch (err) {
@@ -103,7 +143,7 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
       });
       const json = (await res.json()) as { stage?: CustomStageConfig; error?: string };
       if (!res.ok) throw new Error(json.error || 'Erro ao guardar cena.');
-      if (json.stage) setStage(json.stage);
+      if (json.stage) setStage({ ...DEFAULT_CUSTOM_STAGE, ...json.stage });
       onUpdated?.();
       showToast(publishToScreen ? 'Cena personalizada no ar!' : 'Cena personalizada guardada.');
     } catch (err) {
@@ -147,17 +187,17 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
     <div className="space-y-5">
       {/* Sub-navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setSubTab('countdown')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
               subTab === 'countdown'
                 ? 'bg-amber-500 text-slate-950 shadow-lg'
                 : 'bg-white/5 text-neutral-300 hover:bg-white/10 border border-white/10'
             }`}
           >
-            <Clock size={15} /> Contagem Regressiva (Drama / Palco)
+            <Clock size={15} /> Contagem Regressiva
             {activeSceneId === 'drama_countdown' && (
               <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px]">NO AR</span>
             )}
@@ -165,13 +205,13 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
           <button
             type="button"
             onClick={() => setSubTab('stage')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
               subTab === 'stage'
                 ? 'bg-amber-500 text-slate-950 shadow-lg'
                 : 'bg-white/5 text-neutral-300 hover:bg-white/10 border border-white/10'
             }`}
           >
-            <Sparkles size={15} /> Cena Totalmente Personalizável
+            <Sparkles size={15} /> Cena Personalizável
             {activeSceneId === 'custom_stage' && (
               <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px]">NO AR</span>
             )}
@@ -193,15 +233,109 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
 
       {/* SUBTAB 1: CUSTOM COUNTDOWN */}
       {subTab === 'countdown' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 space-y-4 p-5 rounded-2xl bg-slate-900/70 border border-white/10">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                Configurar Contagem Regressiva
-              </h3>
-              <span className="text-xs font-mono text-amber-300">
-                {Math.floor(countdown.durationSeconds / 60)}m {countdown.durationSeconds % 60}s
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Live Preview & Transport (first on mobile for instant feedback) */}
+          <div className="lg:col-span-5 lg:order-2 space-y-4 p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-white/10">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                Pré-visualização &amp; Controlo
               </span>
+              <span className="text-xs font-mono font-bold text-white bg-white/10 px-2.5 py-1 rounded-lg">
+                {formattedRem} · {countdown.status === 'running' ? 'A decorrer' : countdown.status === 'paused' ? 'Pausado' : finished ? 'Concluído' : 'Pronto'}
+              </span>
+            </div>
+
+            <ScaledStagePreview>
+              <CustomCountdownStage config={countdown} />
+            </ScaledStagePreview>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void sendCountdown('start', true)}
+                className="w-full min-h-11 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Play size={16} /> Iniciar Contagem &amp; Colocar no Ar
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                {countdown.status === 'running' ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void sendCountdown('pause')}
+                    className="min-h-10 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Pause size={14} /> Pausar
+                  </button>
+                ) : countdown.status === 'paused' ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void sendCountdown('resume')}
+                    className="min-h-10 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Play size={14} /> Retomar
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void sendCountdown('save', false)}
+                    className="min-h-10 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    Guardar Config
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void sendCountdown('reset')}
+                  className="min-h-10 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-neutral-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw size={14} /> Reiniciar
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void sendCountdown('publish', true)}
+                className="w-full min-h-10 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Radio size={15} /> Só Colocar Cena no Ar
+              </button>
+            </div>
+          </div>
+
+          {/* Configuration Form */}
+          <div className="lg:col-span-7 lg:order-1 space-y-4 p-4 sm:p-5 rounded-2xl bg-slate-900/70 border border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+                Configurar Contagem
+              </h3>
+              <div className="flex flex-wrap gap-1.5">
+                {CUSTOM_COUNTDOWN_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      setCountdown((prev) => ({
+                        ...prev,
+                        ...preset.config,
+                        status: 'idle',
+                        startedAt: null,
+                        remainingWhenPaused: null,
+                      }))
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-amber-500/20 border border-white/15 text-[11px] text-amber-200 font-semibold cursor-pointer"
+                  >
+                    ✦ {preset.name}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -225,6 +359,8 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
                 >
                   <option value="cinema">Anel Cinematográfico</option>
                   <option value="pulse">Anel com Pulso Dourado</option>
+                  <option value="flip_cards">Cartões Digitais (MM : SS)</option>
+                  <option value="neon_bar">Barra Cinematográfica</option>
                   <option value="minimal">Minimalista (Números Grandes)</option>
                 </select>
               </label>
@@ -253,7 +389,7 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
 
             <div className="space-y-2">
               <span className="text-xs text-neutral-300 block">Duração da Contagem</span>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {[
                   { label: '30s', sec: 30 },
                   { label: '1 min', sec: 60 },
@@ -318,121 +454,61 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
               </label>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 pt-1">
-              <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
-                <span>Fundo</span>
-                <input
-                  type="color"
-                  value={countdown.bgColor}
-                  onChange={(e) => setCountdown({ ...countdown, bgColor: e.target.value })}
-                  className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
-                />
-              </label>
-              <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
-                <span>Destaque</span>
-                <input
-                  type="color"
-                  value={countdown.accentColor}
-                  onChange={(e) => setCountdown({ ...countdown, accentColor: e.target.value })}
-                  className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
-                />
-              </label>
-              <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
-                <span>Texto</span>
-                <input
-                  type="color"
-                  value={countdown.textColor}
-                  onChange={(e) => setCountdown({ ...countdown, textColor: e.target.value })}
-                  className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* Live Transport & Preview Card */}
-          <div className="lg:col-span-5 space-y-4 p-5 rounded-2xl bg-slate-900/70 border border-white/10 flex flex-col justify-between">
-            <div className="space-y-3">
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block">
-                Controlo em Direto
+            {/* Palettes + Color pickers */}
+            <div className="space-y-2.5 pt-1">
+              <span className="text-xs text-neutral-300 flex items-center gap-1.5">
+                <Palette size={14} className="text-amber-400" /> Paletas Rápidas &amp; Cores
               </span>
-              <div
-                className="p-6 rounded-2xl border border-white/15 text-center space-y-2"
-                style={{
-                  background: `radial-gradient(circle at top, ${countdown.accentColor}22 0%, ${countdown.bgColor} 78%)`,
-                  color: countdown.textColor,
-                }}
-              >
-                <span className="text-[10px] font-bold uppercase tracking-widest block" style={{ color: countdown.accentColor }}>
-                  {countdown.badge}
-                </span>
-                <strong className="text-lg font-serif block">{finished ? countdown.finishedTitle : countdown.title}</strong>
-                <div className="text-5xl font-mono font-black py-2" style={{ color: countdown.accentColor }}>
-                  {formattedRem}
-                </div>
-                <span className="text-xs opacity-80 block">
-                  Estado: <b>{countdown.status === 'running' ? 'A decorrer' : countdown.status === 'paused' ? 'Pausado' : finished ? 'Concluído' : 'Pronto'}</b>
-                </span>
+              <div className="flex flex-wrap gap-2">
+                {CUSTOM_SCENE_PALETTES.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() =>
+                      setCountdown((prev) => ({
+                        ...prev,
+                        bgColor: p.bgColor,
+                        accentColor: p.accentColor,
+                        textColor: p.textColor,
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 hover:border-amber-400/60 text-[11px] text-neutral-200 cursor-pointer"
+                  >
+                    <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: p.bgColor }} />
+                    <span className="w-3 h-3 rounded-full" style={{ background: p.accentColor }} />
+                    <span>{p.name}</span>
+                  </button>
+                ))}
               </div>
-            </div>
-
-            <div className="space-y-2.5 pt-2">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void sendCountdown('start', true)}
-                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
-              >
-                <Play size={16} /> Iniciar Contagem &amp; Colocar no Ar
-              </button>
-
-              <div className="grid grid-cols-2 gap-2">
-                {countdown.status === 'running' ? (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void sendCountdown('pause')}
-                    className="py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Pause size={14} /> Pausar
-                  </button>
-                ) : countdown.status === 'paused' ? (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void sendCountdown('resume')}
-                    className="py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Play size={14} /> Retomar
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void sendCountdown('save', false)}
-                    className="py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    Guardar Config
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void sendCountdown('reset')}
-                  className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-neutral-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw size={14} /> Reiniciar
-                </button>
+              <div className="grid grid-cols-3 gap-2.5">
+                <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
+                  <span>Fundo</span>
+                  <input
+                    type="color"
+                    value={countdown.bgColor}
+                    onChange={(e) => setCountdown({ ...countdown, bgColor: e.target.value })}
+                    className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+                  />
+                </label>
+                <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
+                  <span>Destaque</span>
+                  <input
+                    type="color"
+                    value={countdown.accentColor}
+                    onChange={(e) => setCountdown({ ...countdown, accentColor: e.target.value })}
+                    className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+                  />
+                </label>
+                <label className="text-xs text-neutral-300 flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-xl px-3 py-2">
+                  <span>Texto</span>
+                  <input
+                    type="color"
+                    value={countdown.textColor}
+                    onChange={(e) => setCountdown({ ...countdown, textColor: e.target.value })}
+                    className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+                  />
+                </label>
               </div>
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void sendCountdown('publish', true)}
-                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Radio size={15} /> Só Colocar Cena no Ar
-              </button>
             </div>
           </div>
         </div>
@@ -440,8 +516,39 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
 
       {/* SUBTAB 2: FULLY CUSTOMIZABLE STAGE SCENE */}
       {subTab === 'stage' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 space-y-4 p-5 rounded-2xl bg-slate-900/70 border border-white/10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Live Scaled 16:9 Preview + Publish */}
+          <div className="lg:col-span-5 lg:order-2 space-y-4 p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-white/10">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block">
+              Pré-visualização Real (16:9)
+            </span>
+
+            <ScaledStagePreview>
+              <CustomStageCanvas config={stage} />
+            </ScaledStagePreview>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void sendStage(true)}
+                className="w-full min-h-11 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Radio size={16} /> Guardar &amp; Colocar no Ar Agora
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void sendStage(false)}
+                className="w-full min-h-10 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs cursor-pointer"
+              >
+                Só Guardar Rascunho
+              </button>
+            </div>
+          </div>
+
+          {/* Stage Editor Form */}
+          <div className="lg:col-span-7 lg:order-1 space-y-4 p-4 sm:p-5 rounded-2xl bg-slate-900/70 border border-white/10">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-white uppercase tracking-wider">
                 Editor de Cena Personalizável
@@ -539,19 +646,32 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
               </div>
             </div>
 
-            {/* Layout & Animation */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Layout, Card Style & Animation */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="text-xs text-neutral-300 space-y-1">
-                <span>Disposição (Layout)</span>
+                <span className="flex items-center gap-1"><LayoutTemplate size={12} /> Disposição</span>
                 <select
                   value={stage.layout}
                   onChange={(e) => setStage({ ...stage, layout: e.target.value as CustomStageConfig['layout'] })}
                   className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
                 >
                   <option value="hero_center">Centro Elegante</option>
-                  <option value="split_left">Imagem à Esquerda + Texto</option>
-                  <option value="split_right">Texto + Imagem à Direita</option>
-                  <option value="backdrop_cinema">Fundo Cinematográfico (Tela Cheia)</option>
+                  <option value="split_left">Imagem à Esquerda</option>
+                  <option value="split_right">Imagem à Direita</option>
+                  <option value="backdrop_cinema">Fundo Tela Cheia</option>
+                </select>
+              </label>
+              <label className="text-xs text-neutral-300 space-y-1">
+                <span>Estilo do Cartão</span>
+                <select
+                  value={stage.cardStyle}
+                  onChange={(e) => setStage({ ...stage, cardStyle: e.target.value as CustomStageConfig['cardStyle'] })}
+                  className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
+                >
+                  <option value="luxury_frame">Moldura Dourada</option>
+                  <option value="glass_card">Vidro Translúcido</option>
+                  <option value="spotlight_stage">Palco Spotlight</option>
+                  <option value="clean">Limpo (Sem Moldura)</option>
                 </select>
               </label>
               <label className="text-xs text-neutral-300 space-y-1">
@@ -561,19 +681,42 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
                   onChange={(e) => setStage({ ...stage, animation: e.target.value as CustomStageConfig['animation'] })}
                   className="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-sm text-white"
                 >
-                  <option value="fade_zoom">Zoom Suave (Cinema)</option>
+                  <option value="fade_zoom">Zoom Suave</option>
                   <option value="slide_up">Deslizar para Cima</option>
                   <option value="ken_burns">Ken Burns (Imagem Viva)</option>
                   <option value="glow_pulse">Pulso Dourado</option>
+                  <option value="float_gentle">Flutuação Suave</option>
                 </select>
               </label>
             </div>
 
-            {/* Colors */}
-            <div className="space-y-2">
+            {/* Palettes & Colors */}
+            <div className="space-y-2.5">
               <span className="text-xs text-neutral-300 flex items-center gap-1.5">
-                <Palette size={14} className="text-amber-400" /> Paleta de Cores da Cena
+                <Palette size={14} className="text-amber-400" /> Paletas Rápidas &amp; Cores
               </span>
+              <div className="flex flex-wrap gap-2">
+                {CUSTOM_SCENE_PALETTES.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() =>
+                      setStage((prev) => ({
+                        ...prev,
+                        bgColor: p.bgColor,
+                        bgSecondaryColor: p.bgSecondaryColor,
+                        accentColor: p.accentColor,
+                        textColor: p.textColor,
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 hover:border-amber-400/60 text-[11px] text-neutral-200 cursor-pointer"
+                  >
+                    <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: p.bgColor }} />
+                    <span className="w-3 h-3 rounded-full" style={{ background: p.accentColor }} />
+                    <span>{p.name}</span>
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[
                   { label: 'Fundo 1', key: 'bgColor' as const },
@@ -605,74 +748,6 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
               />
               Mostrar luzes ambientais animadas no fundo
             </label>
-          </div>
-
-          {/* Live Mini Preview + Publish */}
-          <div className="lg:col-span-5 space-y-4 p-5 rounded-2xl bg-slate-900/70 border border-white/10 flex flex-col justify-between">
-            <div className="space-y-3">
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block">
-                Pré-visualização
-              </span>
-              <div
-                className="relative rounded-2xl border border-white/15 p-6 min-h-[240px] flex flex-col items-center justify-center text-center overflow-hidden space-y-2"
-                style={{
-                  background: `linear-gradient(135deg, ${stage.bgColor} 0%, ${stage.bgSecondaryColor} 100%)`,
-                  color: stage.textColor,
-                }}
-              >
-                {stage.imageUrl && stage.layout === 'backdrop_cinema' && (
-                  <img
-                    src={stage.imageUrl}
-                    alt=""
-                    className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
-                  />
-                )}
-                <div className="relative z-10 space-y-2 max-w-full">
-                  {stage.badge && (
-                    <span
-                      className="inline-block px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-widest border"
-                      style={{ color: stage.accentColor, borderColor: stage.accentColor }}
-                    >
-                      {stage.badge}
-                    </span>
-                  )}
-                  <h4 className="text-xl font-serif font-bold">{stage.title}</h4>
-                  {stage.imageUrl && stage.layout !== 'backdrop_cinema' && (
-                    <img
-                      src={stage.imageUrl}
-                      alt=""
-                      className="w-36 h-24 object-cover rounded-xl mx-auto border"
-                      style={{ borderColor: stage.accentColor }}
-                    />
-                  )}
-                  <p className="text-xs opacity-90 line-clamp-3">{stage.subtitle}</p>
-                  {stage.footer && (
-                    <span className="text-[10px] uppercase tracking-widest block pt-1" style={{ color: stage.accentColor }}>
-                      {stage.footer}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2.5 pt-2">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void sendStage(true)}
-                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
-              >
-                <Radio size={16} /> Guardar &amp; Colocar no Ar Agora
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void sendStage(false)}
-                className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs cursor-pointer"
-              >
-                Só Guardar Rascunho
-              </button>
-            </div>
           </div>
         </div>
       )}

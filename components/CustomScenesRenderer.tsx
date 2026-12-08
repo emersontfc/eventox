@@ -21,19 +21,22 @@ export function CustomCountdownStage({ config }: { config: CustomCountdownConfig
   const { remaining, finished } = computeCountdownRemaining(config, nowMs);
   const mins = Math.floor(remaining / 60);
   const secs = remaining % 60;
-  const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const minsStr = String(mins).padStart(2, '0');
+  const secsStr = String(secs).padStart(2, '0');
+  const formatted = `${minsStr}:${secsStr}`;
   const total = Math.max(1, config.durationSeconds);
   const progress = Math.max(0, Math.min(1, remaining / total));
   const radius = 128;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference * (1 - progress);
   const isUrgent = !finished && config.status === 'running' && remaining <= 10;
+  const activeAccent = isUrgent ? '#f43f5e' : config.accentColor;
 
   return (
     <div
       className={styles.stageRoot}
       style={{
-        background: `radial-gradient(circle at 50% 35%, ${config.accentColor}24 0%, ${config.bgColor} 72%)`,
+        background: `radial-gradient(circle at 50% 35%, ${config.accentColor}26 0%, ${config.bgColor} 74%)`,
         color: config.textColor,
       }}
     >
@@ -65,8 +68,36 @@ export function CustomCountdownStage({ config }: { config: CustomCountdownConfig
         ) : (
           <>
             {config.style === 'minimal' ? (
-              <div className={`${styles.digits} ${isUrgent ? styles.urgentPulse : ''}`} style={{ color: config.accentColor }}>
+              <div className={`${styles.digits} ${isUrgent ? styles.urgentPulse : ''}`} style={{ color: activeAccent }}>
                 {formatted}
+              </div>
+            ) : config.style === 'flip_cards' ? (
+              <div className={`${styles.flipRow} ${isUrgent ? styles.urgentPulse : ''}`}>
+                <div className={styles.flipCard} style={{ color: activeAccent }}>
+                  <span className={styles.digits} style={{ color: config.textColor }}>{minsStr}</span>
+                  <span className={styles.flipLabel} style={{ color: activeAccent }}>Minutos</span>
+                </div>
+                <span className={styles.flipColon} style={{ color: activeAccent }}>:</span>
+                <div className={styles.flipCard} style={{ color: activeAccent }}>
+                  <span className={styles.digits} style={{ color: config.textColor }}>{secsStr}</span>
+                  <span className={styles.flipLabel} style={{ color: activeAccent }}>Segundos</span>
+                </div>
+              </div>
+            ) : config.style === 'neon_bar' ? (
+              <div className={styles.neonBarWrap}>
+                <div className={`${styles.digits} ${isUrgent ? styles.urgentPulse : ''}`} style={{ color: config.textColor }}>
+                  {formatted}
+                </div>
+                <div className={styles.neonTrack}>
+                  <div
+                    className={styles.neonFill}
+                    style={{
+                      width: `${Math.round(progress * 100)}%`,
+                      background: `linear-gradient(90deg, ${activeAccent}99 0%, ${activeAccent} 100%)`,
+                      boxShadow: `0 0 18px ${activeAccent}`,
+                    }}
+                  />
+                </div>
               </div>
             ) : (
               <div className={`${styles.ringWrap} ${config.style === 'pulse' ? styles.anim_glow_pulse : ''}`}>
@@ -84,7 +115,7 @@ export function CustomCountdownStage({ config }: { config: CustomCountdownConfig
                     cy="140"
                     r={radius}
                     fill="none"
-                    stroke={isUrgent ? '#f43f5e' : config.accentColor}
+                    stroke={activeAccent}
                     strokeWidth="9"
                     strokeLinecap="round"
                     strokeDasharray={circumference}
@@ -127,7 +158,18 @@ export function CustomStageCanvas({ config }: { config: CustomStageConfig }) {
       ? styles.anim_slide_up
       : config.animation === 'glow_pulse'
       ? styles.anim_glow_pulse
+      : config.animation === 'float_gentle'
+      ? styles.anim_float_gentle
       : styles.anim_fade_zoom;
+
+  const cardClass =
+    config.cardStyle === 'luxury_frame'
+      ? styles.card_luxury_frame
+      : config.cardStyle === 'glass_card'
+      ? styles.card_glass_card
+      : config.cardStyle === 'spotlight_stage'
+      ? styles.card_spotlight_stage
+      : styles.card_clean;
 
   const isSplit = Boolean(config.imageUrl) && (config.layout === 'split_left' || config.layout === 'split_right');
   const isBackdrop = Boolean(config.imageUrl) && config.layout === 'backdrop_cinema';
@@ -159,11 +201,12 @@ export function CustomStageCanvas({ config }: { config: CustomStageConfig }) {
       )}
 
       <div
-        className={`${styles.contentWrap} ${animClass} ${
+        className={`${styles.contentWrap} ${cardClass} ${animClass} ${
           isSplit
             ? `${styles.splitLayout} ${config.layout === 'split_right' ? styles.splitRight : styles.splitLeft}`
             : styles.centerLayout
         }`}
+        style={config.cardStyle === 'luxury_frame' ? { borderColor: `${config.accentColor}99` } : undefined}
       >
         {isSplit && config.imageUrl && (
           <div className={styles.mediaFrame} style={{ borderColor: `${config.accentColor}77` }}>
