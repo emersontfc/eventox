@@ -1,4 +1,4 @@
-import { createMenuSection, readMenuSections } from '../../../lib/menu-sections-server';
+import { createMenuSection, deleteMenuSection, readMenuSections, updateMenuSection } from '../../../lib/menu-sections-server';
 import { menuCategoryId } from '../../../lib/menu-categories';
 import { NextResponse } from 'next/server';
 import { getEventMembershipContext } from '../../../lib/auth';
@@ -62,6 +62,8 @@ export async function POST(req: Request) {
     const action = clean(body.action, 40);
     const permissions: Record<string, string> = {
       'section-create': 'hospitality:menu:manage',
+      'section-update': 'hospitality:menu:manage',
+      'section-delete': 'hospitality:menu:manage',
       'item-save': 'hospitality:menu:manage',
       'item-delete': 'hospitality:menu:manage',
       'order-create': 'hospitality:order:create',
@@ -83,6 +85,24 @@ export async function POST(req: Request) {
       const section = createMenuSection(eventId, group, label, db);
       if (!section) return fail('Já existe uma secção com este nome no grupo escolhido.', 409);
       return NextResponse.json({ ok: true, sectionId: `secao-${section.id}` }, { status: 201 });
+    }
+    if (action === 'section-update') {
+      const sectionId = clean(body.id, 30);
+      const label = typeof body.label === 'string' ? body.label.trim().replace(/\s+/g, ' ') : '';
+      const group = body.group;
+      if (!sectionId || !label || label.length > 45 || (group !== 'comidas' && group !== 'bebidas')) {
+        return fail('Indica um nome de até 45 caracteres e escolhe onde a secção aparece.');
+      }
+      const result = updateMenuSection(eventId, sectionId, group, label, db);
+      if ('error' in result) return fail(result.error, result.status);
+      return NextResponse.json({ ok: true, sectionId: result.sectionId });
+    }
+    if (action === 'section-delete') {
+      const sectionId = clean(body.id, 30);
+      if (!sectionId) return fail('Secção inválida.');
+      const result = deleteMenuSection(eventId, sectionId, db);
+      if ('error' in result) return fail(result.error, result.status);
+      return NextResponse.json({ ok: true });
     }
     if (action === 'item-save') {
       const id = idOf(body.id), name = clean(body.name, 140);

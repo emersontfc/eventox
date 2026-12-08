@@ -3894,6 +3894,116 @@ body:has(.organizer-drawer[open]) {
 .menu-index button[aria-pressed="true"] { background: #f7eaf1; border-color: #dfc2d1; color: #642c46; font-weight: 700; }
 .menu-index button b { font-size: 0.75rem; font-variant-numeric: tabular-nums; color: #715366; }
 
+.menu-index-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.menu-index-custom-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-index .menu-index-icon-btn {
+  width: 32px;
+  min-width: 32px;
+  min-height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: #69535f;
+  flex-shrink: 0;
+}
+
+.menu-index .menu-index-icon-btn:hover {
+  background: #f3e4ec;
+  color: #582c41;
+}
+
+.menu-index .menu-index-icon-btn.danger:hover {
+  background: #fdebec;
+  color: #a9283a;
+}
+
+.menu-custom-section-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  background: #f8f0f4;
+  border: 1px solid #e5ceda;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  color: #582c41;
+}
+
+.menu-custom-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.menu-custom-section-actions .outline {
+  min-height: 36px;
+  padding: 6px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+}
+
+.menu-custom-section-actions .outline.danger,
+.outline.danger {
+  color: #a9283a;
+  border-color: #e6b8bf;
+}
+
+.menu-custom-section-actions .outline.danger:hover,
+.outline.danger:hover {
+  background: #fdebec;
+}
+
+.menu-category-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.menu-section-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  min-height: 30px;
+  border-radius: 6px;
+  border: 1px solid #dfc2d1;
+  background: #fff;
+  color: #582c41;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.menu-section-mini-btn:hover {
+  background: #f7eaf1;
+}
+
+.menu-section-mini-btn.danger {
+  color: #a9283a;
+  border-color: #e6b8bf;
+}
+
+.menu-section-mini-btn.danger:hover {
+  background: #fdebec;
+}
+
 .menu-index-group {
   margin: 9px 0 0;
   padding-top: 8px;

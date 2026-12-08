@@ -114,7 +114,17 @@ export default function Hospitality({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [sectionEdit, setSectionEdit] = useState<{ label: string; group: MenuGroup } | null>(null);
+  const [sectionEdit, setSectionEdit] = useState<{ id?: MenuCategory; label: string; group: MenuGroup } | null>(null);
+
+  const handleDeleteSection = async (sectionId: MenuCategory, label: string) => {
+    if (!confirm(`Eliminar a secção "${label}"?\n\nOs itens que estiverem nesta secção serão movidos para a categoria padrão do grupo.`)) {
+      return;
+    }
+    if (await act({ action: 'section-delete', id: sectionId })) {
+      if (category === sectionId) setCategory('todos');
+      if (sectionEdit?.id === sectionId) setSectionEdit(null);
+    }
+  };
   const [itemEdit, setItemEdit] = useState<Item | null>(null);
   const [songEdit, setSongEdit] = useState<Song | null>(null);
   const [category, setCategory] = useState<MenuCategory | 'todos'>('todos');
@@ -379,10 +389,43 @@ export default function Hospitality({
                   {categoryOptions.filter(option => option.group === group.id).map(({ id, label }) => {
                     const Icon = id in categoryIcons ? categoryIcons[id as keyof typeof categoryIcons] :
                       group.id === 'bebidas' ? GlassWater : UtensilsCrossed;
+                    const isCustom = id.startsWith('secao-');
+                    if (!isCustom) {
+                      return (
+                        <button type="button" key={id} aria-pressed={category === id} onClick={() => setCategory(id)}>
+                          <Icon size={17} aria-hidden="true" /><span>{label}</span><b>{counts.get(id) ?? 0}</b>
+                        </button>
+                      );
+                    }
                     return (
-                      <button type="button" key={id} aria-pressed={category === id} onClick={() => setCategory(id)}>
-                        <Icon size={17} aria-hidden="true" /><span>{label}</span><b>{counts.get(id) ?? 0}</b>
-                      </button>
+                      <div className="menu-index-custom-row" key={id}>
+                        <button type="button" aria-pressed={category === id} onClick={() => setCategory(id)}>
+                          <Icon size={17} aria-hidden="true" /><span>{label}</span><b>{counts.get(id) ?? 0}</b>
+                        </button>
+                        <button
+                          type="button"
+                          className="menu-index-icon-btn"
+                          title={`Editar secção ${label}`}
+                          aria-label={`Editar secção ${label}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setError('');
+                            setSectionEdit({ id, label, group: group.id });
+                          }}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="menu-index-icon-btn danger"
+                          title={`Eliminar secção ${label}`}
+                          aria-label={`Eliminar secção ${label}`}
+                          disabled={busy}
+                          onClick={() => void handleDeleteSection(id, label)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -419,6 +462,33 @@ export default function Hospitality({
                 </label>
               </div>
 
+              {selectedCategory && selectedCategory.id.startsWith('secao-') && (
+                <div className="menu-custom-section-bar">
+                  <span>Secção personalizada: <strong>{selectedCategory.label}</strong></span>
+                  <div className="menu-custom-section-actions">
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        setError('');
+                        setSectionEdit({ id: selectedCategory.id, label: selectedCategory.label, group: selectedCategory.group });
+                      }}
+                    >
+                      <Pencil size={14} /> Editar secção
+                    </button>
+                    <button
+                      type="button"
+                      className="outline danger"
+                      disabled={busy}
+                      onClick={() => void handleDeleteSection(selectedCategory.id, selectedCategory.label)}
+                    >
+                      <Trash2 size={14} /> Eliminar secção
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {menuGroups.map(menuGroup => {
                 const sections = categoryOptions.filter(option => option.group === menuGroup.id &&
                   products.some(item => menuCategory(item.category, menuSections).id === option.id));
@@ -430,7 +500,37 @@ export default function Hospitality({
                       const items = products.filter(item => menuCategory(item.category, menuSections).id === section.id);
                       return (
                         <section className="menu-inventory-category" key={section.id}>
-                          <header><h3>{section.label}</h3><span>{items.length} {items.length === 1 ? 'item' : 'itens'}</span></header>
+                          <header>
+                            <h3>{section.label}</h3>
+                            <div className="menu-category-header-right">
+                              <span>{items.length} {items.length === 1 ? 'item' : 'itens'}</span>
+                              {section.id.startsWith('secao-') && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="menu-section-mini-btn"
+                                    title={`Editar secção ${section.label}`}
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setError('');
+                                      setSectionEdit({ id: section.id, label: section.label, group: section.group });
+                                    }}
+                                  >
+                                    <Pencil size={13} /> Editar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="menu-section-mini-btn danger"
+                                    title={`Eliminar secção ${section.label}`}
+                                    disabled={busy}
+                                    onClick={() => void handleDeleteSection(section.id, section.label)}
+                                  >
+                                    <Trash2 size={13} /> Eliminar
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </header>
                           <ul>
                             {items.map(item => {
                               const stockState = item.stock === 0 ? 'empty' : item.stock <= 5 ? 'low' : 'normal';
@@ -997,13 +1097,16 @@ export default function Hospitality({
         }}>
           <div className="modal compact" role="dialog" aria-modal="true" aria-labelledby="menu-section-title">
             <div className="modal-title">
-              <h2 id="menu-section-title">Adicionar secção</h2>
+              <h2 id="menu-section-title">{sectionEdit.id ? 'Editar secção' : 'Adicionar secção'}</h2>
               <button type="button" aria-label="Fechar" disabled={busy} onClick={() => setSectionEdit(null)}><X /></button>
             </div>
             {error && <p className="auth-alert-error" role="alert">{error}</p>}
             <form className="form-grid" onSubmit={async event => {
               event.preventDefault();
-              const saved = await act({ action: 'section-create', ...sectionEdit });
+              const payload = sectionEdit.id
+                ? { action: 'section-update', id: sectionEdit.id, label: sectionEdit.label, group: sectionEdit.group }
+                : { action: 'section-create', label: sectionEdit.label, group: sectionEdit.group };
+              const saved = await act(payload);
               if (saved && saved.sectionId) {
                 setCategory(saved.sectionId);
                 setSectionEdit(null);
@@ -1020,8 +1123,21 @@ export default function Hospitality({
                 </select>
               </label>
               <div className="modal-actions full">
+                {sectionEdit.id && (
+                  <button
+                    type="button"
+                    className="outline danger"
+                    disabled={busy}
+                    onClick={() => void handleDeleteSection(sectionEdit.id!, sectionEdit.label)}
+                    style={{ marginRight: 'auto' }}
+                  >
+                    <Trash2 size={15} /> Eliminar
+                  </button>
+                )}
                 <button type="button" className="outline" disabled={busy} onClick={() => setSectionEdit(null)}>Cancelar</button>
-                <button type="submit" className="primary" disabled={busy}>Criar secção</button>
+                <button type="submit" className="primary" disabled={busy}>
+                  {sectionEdit.id ? 'Guardar alterações' : 'Criar secção'}
+                </button>
               </div>
             </form>
           </div>
