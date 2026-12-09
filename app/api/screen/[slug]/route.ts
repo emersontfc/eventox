@@ -255,8 +255,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .map((i: any) => ({ id: i.id, question: i.content, sender: i.senderName, votes: i.votes || 0 }));
 
     const timestamp = Date.now();
-    const canPreviewProgram = previewOnly && await isEventAdmin(slug, 'screen:control');
-    const guestProgram = readGuestProgram(event.id, event.slug, canPreviewProgram);
+    const previewAccess = previewOnly ? await getEventMembershipContext(event.slug) : null;
+    const canPreviewProgram = Boolean(previewAccess && !previewAccess.authenticatedByPasscode &&
+      hasPermission(previewAccess.role, previewAccess.permissions, 'screen:control'));
+    const guestProgram = readGuestProgram(event, canPreviewProgram);
     return NextResponse.json({
       ...guestProgram,
       projection: readActiveProjection(event, timestamp),
@@ -296,7 +298,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         qa: qaItems,
       },
       timestamp,
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Erro ao carregar estado do ecrã.' },

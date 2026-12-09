@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import { screenSettings, settings } from '../db/schema';
 import type { ProgramItem } from './event-program';
+import { invitationStart } from './guest-invitation';
 import { readProgram } from './event-program-server';
 import { rundownPolls, takeRundownPoll } from './live-voting-server';
 import { launchStudioSlides, rundownSlides } from './studio-slides-server';
@@ -85,12 +86,16 @@ export function readLiveProgram(eventId: number, published: ProgramItem[]): Publ
   return publicState(state, published, currentIndex);
 }
 
-export function readGuestProgram(eventId: number, slug: string, preview = false): GuestProgram {
+export function readGuestProgram(event: { id: number; slug: string; eventDate: string }, staff = false): GuestProgram {
+  if (!staff && !(Date.now() >= invitationStart(event.eventDate).getTime())) {
+    return { programVisible: false, program: [], liveProgram: { status: 'ready', current: null, next: null, startedAt: null } };
+  }
+
   const db = getDb();
-  const state = readStoredProgram(db, eventId);
-  const program = state.status === 'ready' && !preview ? [] : readProgram(eventId, slug, db).published;
+  const state = readStoredProgram(db, event.id);
+  const program = readProgram(event.id, event.slug, db).published;
   const index = state.status === 'live' ? findCurrentIndex(state, program) : null;
-  return { program, liveProgram: publicState(state, program, index) };
+  return { programVisible: true, program, liveProgram: publicState(state, program, index) };
 }
 
 function panelState(db: Db, eventId: number, permissions: RundownPermissions, state: OperatorLiveProgram): LiveProgramPanelState {

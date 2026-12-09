@@ -12,6 +12,7 @@ export type GuestInvitationData = {
   dayOpen: boolean;
   eventSlug: string | null;
   photoAlbumUrl: string | null;
+  programVisible: boolean;
   liveProgram: PublicLiveProgram | null;
   members: {
     index: number;
@@ -26,10 +27,14 @@ export type GuestInvitationData = {
 
 export const INVITE_TIME_ZONE = 'Africa/Maputo';
 
-export function invitationDates(eventDate: string, now = Date.now()) {
+export function invitationStart(eventDate: string) {
   const date = eventDate.trim();
   const local = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(date);
-  const start = new Date(local ? `${date}+02:00` : date);
+  return new Date(local ? `${date}+02:00` : date);
+}
+
+export function invitationDates(eventDate: string, now = Date.now()) {
+  const start = invitationStart(eventDate);
   if (!Number.isFinite(start.getTime())) return { startsAt: null, opensAt: null, dayOpen: false };
 
   const isoDate = new Intl.DateTimeFormat('sv-SE', {

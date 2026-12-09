@@ -90,7 +90,7 @@ export default function EventClientView({
 }) {
   const isAdmin = initialAdmin;
   const [activeTab, setActiveTab] = useState<'seating' | 'music' | 'schedule' | 'menu' | 'mural' | 'gallery' | 'info'>('seating');
-  const [{ program, liveProgram }, setProgram] = useState(initialProgram);
+  const [{ programVisible, program, liveProgram }, setProgram] = useState(initialProgram);
   const [showConfetti, setShowConfetti] = useState(false);
 
   // Theme & Template state
@@ -1080,8 +1080,8 @@ export default function EventClientView({
 
           </div>
 
-          {liveProgram.status === 'ready' ? (
-            <p className="portal-program-waiting" role="status">O programa ficará disponível quando começar.</p>
+          {!programVisible ? (
+            <p className="portal-program-waiting" role="status">O programa ficará disponível à hora de início indicada no convite.</p>
           ) : (
             <>
               <LiveProgramHighlights state={liveProgram} />

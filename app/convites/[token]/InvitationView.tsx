@@ -268,8 +268,8 @@ export default function InvitationView({ token, initial }: { token: string; init
             </div>
             {section === 'programa' ? (
               <>
-                {data.liveProgram?.status === 'ready' ? (
-                  <p role="status">O programa ficará disponível quando começar.</p>
+                {!data.programVisible ? (
+                  <p role="status">O programa ficará disponível à hora de início indicada no convite.</p>
                 ) : (
                   <>
                     {data.liveProgram && <LiveProgramHighlights state={data.liveProgram} />}

@@ -8,7 +8,7 @@ export type PublicLiveProgram = {
   startedAt: string | null;
 };
 
-export type GuestProgram = { program: ProgramItem[]; liveProgram: PublicLiveProgram };
+export type GuestProgram = { programVisible: boolean; program: ProgramItem[]; liveProgram: PublicLiveProgram };
 
 export type OperatorLiveProgram = PublicLiveProgram & {
   program: ProgramItem[];

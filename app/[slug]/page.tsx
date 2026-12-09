@@ -53,7 +53,7 @@ export default async function EventPage(props: { params: Promise<{ slug: string 
       }}
       initialAdmin={Boolean(access)}
       canChangeTheme={Boolean(access && hasPermission(access.role, access.permissions, 'event:manage'))}
-      initialProgram={readGuestProgram(event.id, event.slug)}
+      initialProgram={readGuestProgram(event, Boolean(access && !access.authenticatedByPasscode))}
       openAccess={!access && organizar === '1'}
     />
   );

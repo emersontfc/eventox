@@ -52,7 +52,7 @@ export async function readGuestInvitation(token: string): Promise<GuestInvitatio
     }];
   });
 
-  const programme = dates.dayOpen ? readGuestProgram(invite.eventId, event.slug) : { program: [], liveProgram: null };
+  const programme = dates.dayOpen ? readGuestProgram({ ...event, id: invite.eventId }) : { programVisible: false, program: [], liveProgram: null };
   const menu = dates.dayOpen ? db.select({
     id: menuItems.id, name: menuItems.name, description: menuItems.description, category: menuItems.category, unit: menuItems.unit,
   }).from(menuItems).where(and(eq(menuItems.eventId, invite.eventId), eq(menuItems.available, true))).all() : [];

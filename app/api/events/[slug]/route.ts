@@ -7,7 +7,7 @@ import { eq, and, count, desc, inArray, sql, ne, notExists, or, isNull } from 'd
 import { hasGuestInvitation } from '../../../../lib/guest-invitation-server';
 import { EVENT_THEMES } from '../../../../lib/event-themes';
 import { readEffectiveMenuSections, readMenuSections } from '../../../../lib/menu-sections-server';
-import { isEventAdmin } from '../../../../lib/auth';
+import { getEventMembershipContext, isEventAdmin } from '../../../../lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +31,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
 
     const summaryType = new URL(request.url).searchParams.get('summary');
     if (summaryType === 'program') {
-      return NextResponse.json(readGuestProgram(event.id, event.slug), { headers: { 'Cache-Control': 'no-store' } });
+      const access = await getEventMembershipContext(event.slug);
+      return NextResponse.json(readGuestProgram(event, Boolean(access && !access.authenticatedByPasscode)), {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
     }
 
     if (summaryType === 'menu') {

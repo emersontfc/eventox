@@ -1231,7 +1231,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                     )}
                   </div>
                 ) : (
-                  <p className="text-center text-neutral-400 italic">O programa ficará disponível quando começar.</p>
+                  <p className="text-center text-neutral-400 italic">O programa ficará disponível à hora de início indicada no convite.</p>
                 )}
               </div>
             );
