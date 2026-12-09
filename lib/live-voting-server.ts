@@ -1,4 +1,5 @@
 import 'server-only';
+import { rememberScreenCut } from './screen-scene-server';
 import { and, asc, count, desc, eq, inArray, sql, isNull } from 'drizzle-orm';
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { getDb } from '../db';
@@ -200,6 +201,7 @@ export function getGuestPoll(eventId: number, token: unknown): GuestPoll {
 
 function bumpScreen(db: ReturnType<typeof getDb>, eventId: number, scene?: 'poll' | 'welcome') {
   const now = new Date().toISOString();
+  if (scene === 'poll') rememberScreenCut(db, eventId, scene);
   const scenePatch = scene ? {
     activeSceneId: scene, sceneStartedAt: now, autoRotate: false, isPaused: false, holdScene: false, stageStatus: 'no_ar',
   } : {};

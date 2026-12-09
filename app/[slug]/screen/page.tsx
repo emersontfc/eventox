@@ -413,6 +413,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                   ...prev.settings,
                   ...payload.settings,
                 },
+                customStage: payload.customStage !== undefined ? payload.customStage : prev.customStage,
                 tableSpotlight: payload.tableSpotlight !== undefined ? payload.tableSpotlight : prev.tableSpotlight,
                 activeMessage: payload.activeMessage !== undefined ? payload.activeMessage : prev.activeMessage,
               };
@@ -708,7 +709,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
         {currentSceneType === customStageScene && screenData?.customStage && (
           <div className="absolute inset-0">
-            <CustomStageCanvas config={screenData.customStage} />
+            <CustomStageCanvas key={settings.sceneStartedAt} config={screenData.customStage} />
           </div>
         )}
 

@@ -55,7 +55,7 @@ export async function POST(request: Request, context: Context) {
       if (screen?.scene !== tableSpotlightScene || !current || current.id !== body.id) {
         return { error: 'A mesa que está no ar mudou.', status: 409 };
       }
-      publishScreenScene(tx, eventId, current.previousScene, now);
+      publishScreenScene(tx, eventId, current.previousScene, now, false, undefined, false);
       tx.delete(settings).where(eq(settings.key, key)).run();
       return { spotlight: null };
     }

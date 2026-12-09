@@ -1,4 +1,6 @@
 import 'server-only';
+import { customStageScene, type CustomStageDraft } from './studio-custom-scenes';
+import { readStageLibrary } from './studio-custom-scenes-server';
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../db';
@@ -66,10 +68,10 @@ function publicState(state: StoredProgram, items: ProgramItem[], currentIndex: n
   };
 }
 
-function toOperatorState(state: StoredProgram, items: ProgramItem[], bindings: CueBindings): OperatorLiveProgram {
+function toOperatorState(state: StoredProgram, items: ProgramItem[], bindings: CueBindings, stages: CustomStageDraft[]): OperatorLiveProgram {
   const currentIndex = state.status === 'live' ? findCurrentIndex(state, items) : null;
   const cues = rundownMomentKeys(items).map(key => bindings[key] ?? null);
-  const revision = createHash('sha256').update(JSON.stringify([state.version, items, cues])).digest('hex');
+  const revision = createHash('sha256').update(JSON.stringify([state.version, items, cues, stages.map(({ id, revision }) => [id, revision])])).digest('hex');
   return {
     ...publicState(state, items, currentIndex),
     currentIndex,
@@ -102,6 +104,7 @@ function panelState(db: Db, eventId: number, permissions: RundownPermissions, st
   return {
     ...state, ...permissions,
     assets: {
+      customStages: permissions.canProject ? readStageLibrary(eventId, db) : [],
       slides: permissions.canProject ? rundownSlides(db, eventId) : { count: 0, ready: false, first: null },
       polls: permissions.canLaunchPolls ? rundownPolls(db, eventId) : [],
     },
@@ -110,7 +113,7 @@ function panelState(db: Db, eventId: number, permissions: RundownPermissions, st
 
 export function readOperatorLiveProgram(eventId: number, slug: string, permissions: RundownPermissions): LiveProgramPanelState {
   const db = getDb();
-  const state = toOperatorState(readStoredProgram(db, eventId), readProgram(eventId, slug, db).published, readBindings(db, eventId));
+  const state = toOperatorState(readStoredProgram(db, eventId), readProgram(eventId, slug, db).published, readBindings(db, eventId), readStageLibrary(eventId, db));
   return panelState(db, eventId, permissions, state);
 }
 
@@ -121,7 +124,8 @@ export function updateLiveProgram(eventId: number, slug: string, revision: strin
     const state = readStoredProgram(tx, eventId);
     const items = readProgram(eventId, slug, tx).published;
     const bindings = readBindings(tx, eventId);
-    const current = toOperatorState(state, items, bindings);
+    const stages = readStageLibrary(eventId, tx);
+    const current = toOperatorState(state, items, bindings, stages);
     const result = (error?: string, status = 409): ProgramResult => ({ state: panelState(tx, eventId, permissions, current), error, status });
     if (current.revision !== revision) return result('O programa mudou. Confere os momentos e tenta novamente.');
 
@@ -129,6 +133,7 @@ export function updateLiveProgram(eventId: number, slug: string, revision: strin
       if (!permissions.canProject) return result('Acesso reservado ao operador audiovisual.', 403);
       if (!items[action.index]) return result('Seleciona um momento do programa publicado.');
       const cue = action.type === 'bind' ? action.cue : current.cues[action.index];
+      if (cue?.kind === 'custom' && !stages.some(stage => stage.id === cue.id)) return result('A cena guardada não está disponível.');
       if (cue?.kind === 'poll' && !permissions.canLaunchPolls) return result('Sem permissão para gerir votações.', 403);
     }
 
@@ -143,7 +148,7 @@ export function updateLiveProgram(eventId: number, slug: string, revision: strin
         return cue ? [[key, cue]] : [];
       }));
       writeSetting(tx, cueKey(eventId), nextBindings);
-      return { state: panelState(tx, eventId, permissions, toOperatorState(state, items, nextBindings)) };
+      return { state: panelState(tx, eventId, permissions, toOperatorState(state, items, nextBindings, stages)) };
     }
 
     const time = Date.now();
@@ -165,6 +170,11 @@ export function updateLiveProgram(eventId: number, slug: string, revision: strin
       if (!moment) return result('Seleciona um momento do programa publicado.');
       if (action.type === 'take') {
         const cue = current.cues[index];
+        if (cue?.kind === 'custom') {
+          const stage = stages.find(entry => entry.id === cue.id);
+          if (!stage) return result('A cena guardada não está disponível.');
+          publishScreenScene(tx, eventId, customStageScene, now, true, stage);
+        }
         if (cue?.kind === 'scene') publishScreenScene(tx, eventId, cue.scene, now, true);
         if (cue?.kind === 'slides') launchStudioSlides(tx, eventId, cue.auto, time);
         if (cue?.kind === 'poll') takeRundownPoll(tx, eventId, cue.id);
@@ -181,6 +191,6 @@ export function updateLiveProgram(eventId: number, slug: string, revision: strin
         .set({ version: sql`coalesce(${screenSettings.version}, 0) + 1`, updatedAt: now })
         .where(eq(screenSettings.eventId, eventId)).run();
     }
-    return { state: panelState(tx, eventId, permissions, toOperatorState(updated, items, bindings)) };
+    return { state: panelState(tx, eventId, permissions, toOperatorState(updated, items, bindings, stages)) };
   }, { behavior: 'immediate' }) as ProgramResult;
 }

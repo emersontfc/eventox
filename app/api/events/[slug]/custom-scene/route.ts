@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/db';
@@ -10,12 +11,16 @@ import {
   computeCountdownRemaining,
   customCountdownScene,
   customStageScene,
+  isCustomStageId,
+  type CustomStageDraft,
   type CustomCountdownConfig,
   type CustomStageConfig,
 } from '@/lib/studio-custom-scenes';
 import {
   readCustomCountdown,
   readCustomStage,
+  readStageLibrary,
+  writeStageLibrary,
   writeCustomCountdown,
   writeCustomStage,
 } from '@/lib/studio-custom-scenes-server';
@@ -75,7 +80,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     return NextResponse.json({
       countdown: readCustomCountdown(event.id, db),
       stage: readCustomStage(event.id, db),
-    });
+      library: readStageLibrary(event.id, db),
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return NextResponse.json({ error: 'Erro ao carregar cena personalizada.' }, { status: 500 });
   }
@@ -118,6 +124,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       target?: 'countdown' | 'stage';
       action?: string;
       publishToScreen?: boolean;
+      id?: string;
+      revision?: number;
+      name?: string;
       config?: Partial<CustomCountdownConfig> & Partial<CustomStageConfig>;
     };
     const now = new Date().toISOString();
@@ -166,53 +175,81 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         next = { ...next, status: 'finished', startedAt: null, remainingWhenPaused: 0 };
       }
 
-      const saved = writeCustomCountdown(event.id, next, db);
-      if (body.publishToScreen || act === 'publish') {
-        publishScreenScene(db, event.id, customCountdownScene, now, true);
-      }
+      const publish = body.publishToScreen || act === 'publish';
+      const saved = db.transaction((tx: typeof db) => {
+        const updated = writeCustomCountdown(event.id, next, tx, Boolean(publish) || act !== 'save');
+        if (publish) publishScreenScene(tx, event.id, customCountdownScene, now, true);
+        return updated;
+      }, { behavior: 'immediate' });
       return NextResponse.json({ ok: true, countdown: saved });
     }
 
     if (body.target === 'stage') {
-      const current = readCustomStage(event.id, db);
-      const incoming = body.config || {};
-      const next: CustomStageConfig = {
-        ...current,
-        badge: incoming.badge !== undefined ? cleanStr(incoming.badge, 80) : current.badge,
-        title: incoming.title !== undefined ? cleanStr(incoming.title, 140) || current.title : current.title,
-        subtitle: incoming.subtitle !== undefined ? cleanStr(incoming.subtitle, 400) : current.subtitle,
-        footer: incoming.footer !== undefined ? cleanStr(incoming.footer, 100) : current.footer,
-        imageUrl: incoming.imageUrl !== undefined ? cleanStr(incoming.imageUrl, 500) : current.imageUrl,
-        layout: incoming.layout === 'hero_center' || incoming.layout === 'split_left' || incoming.layout === 'split_right' || incoming.layout === 'backdrop_cinema'
-          ? incoming.layout
-          : current.layout,
-        cardStyle:
-          incoming.cardStyle === 'clean' ||
-          incoming.cardStyle === 'luxury_frame' ||
-          incoming.cardStyle === 'glass_card' ||
-          incoming.cardStyle === 'spotlight_stage'
-            ? incoming.cardStyle
-            : current.cardStyle,
-        animation:
-          incoming.animation === 'fade_zoom' ||
-          incoming.animation === 'slide_up' ||
-          incoming.animation === 'ken_burns' ||
-          incoming.animation === 'glow_pulse' ||
-          incoming.animation === 'float_gentle'
-            ? incoming.animation
-            : current.animation,
-        bgColor: cleanColor(incoming.bgColor, current.bgColor),
-        bgSecondaryColor: cleanColor(incoming.bgSecondaryColor, current.bgSecondaryColor),
-        accentColor: cleanColor(incoming.accentColor, current.accentColor),
-        textColor: cleanColor(incoming.textColor, current.textColor),
-        showParticles: incoming.showParticles !== undefined ? Boolean(incoming.showParticles) : current.showParticles,
-      };
+      return db.transaction((tx: typeof db) => {
+        const named = body.action === 'save-draft' || body.action === 'publish-draft' || body.action === 'duplicate';
+        const library = named ? readStageLibrary(event.id, tx) : [];
+        const selected = body.id ? library.find(draft => draft.id === body.id) : undefined;
+        if ((named && body.id && (!isCustomStageId(body.id) || !selected)) || (body.action === 'duplicate' && !selected)) {
+          return NextResponse.json({ error: 'A cena guardada já não está disponível.' }, { status: 404 });
+        }
+        if (selected && selected.revision !== body.revision) {
+          return NextResponse.json({ error: 'A cena mudou noutro painel. Atualiza a biblioteca e tenta novamente.' }, { status: 409 });
+        }
+        if (named && (body.action === 'duplicate' || !selected) && library.length >= 100) {
+          return NextResponse.json({ error: 'A biblioteca atingiu o limite de 100 cenas.' }, { status: 409 });
+        }
+        const current = selected?.config ?? readCustomStage(event.id, tx);
+        const incoming = body.action === 'duplicate' ? {} : body.config || {};
+        const next: CustomStageConfig = {
+          ...current,
+          badge: incoming.badge !== undefined ? cleanStr(incoming.badge, 80) : current.badge,
+          title: incoming.title !== undefined ? cleanStr(incoming.title, 140) || current.title : current.title,
+          subtitle: incoming.subtitle !== undefined ? cleanStr(incoming.subtitle, 400) : current.subtitle,
+          footer: incoming.footer !== undefined ? cleanStr(incoming.footer, 100) : current.footer,
+          imageUrl: incoming.imageUrl !== undefined ? cleanStr(incoming.imageUrl, 500) : current.imageUrl,
+          layout: incoming.layout === 'hero_center' || incoming.layout === 'split_left' || incoming.layout === 'split_right' || incoming.layout === 'backdrop_cinema'
+            ? incoming.layout
+            : current.layout,
+          cardStyle:
+            incoming.cardStyle === 'clean' ||
+            incoming.cardStyle === 'luxury_frame' ||
+            incoming.cardStyle === 'glass_card' ||
+            incoming.cardStyle === 'spotlight_stage'
+              ? incoming.cardStyle
+              : current.cardStyle,
+          animation:
+            incoming.animation === 'fade_zoom' ||
+            incoming.animation === 'slide_up' ||
+            incoming.animation === 'ken_burns' ||
+            incoming.animation === 'glow_pulse' ||
+            incoming.animation === 'float_gentle'
+              ? incoming.animation
+              : current.animation,
+          bgColor: cleanColor(incoming.bgColor, current.bgColor),
+          bgSecondaryColor: cleanColor(incoming.bgSecondaryColor, current.bgSecondaryColor),
+          accentColor: cleanColor(incoming.accentColor, current.accentColor),
+          textColor: cleanColor(incoming.textColor, current.textColor),
+          showParticles: incoming.showParticles !== undefined ? Boolean(incoming.showParticles) : current.showParticles,
+        };
 
-      const saved = writeCustomStage(event.id, next, db);
-      if (body.publishToScreen || body.action === 'publish') {
-        publishScreenScene(db, event.id, customStageScene, now, true);
-      }
-      return NextResponse.json({ ok: true, stage: saved });
+        if (named) {
+          const name = body.action === 'duplicate' && selected
+            ? `${selected.name.slice(0, 89)} · cópia` : cleanStr(body.name, 100);
+          if (!name) return NextResponse.json({ error: 'Escreve um nome para a cena.' }, { status: 400 });
+          const original = body.action === 'duplicate' ? undefined : selected;
+          const draft: CustomStageDraft = { id: original?.id ?? randomUUID(), revision: (original?.revision ?? 0) + 1, name, config: next };
+          const updated = original ? library.map(entry => entry.id === draft.id ? draft : entry) : [...library, draft];
+          writeStageLibrary(event.id, updated, tx);
+          if (body.action === 'publish-draft') publishScreenScene(tx, event.id, customStageScene, now, true, draft);
+          return NextResponse.json({ ok: true, draft, library: updated });
+        }
+
+        const saved = writeCustomStage(event.id, next, tx);
+        if (body.publishToScreen || body.action === 'publish') {
+          publishScreenScene(tx, event.id, customStageScene, now, true, { name: 'Cena personalizável', config: saved });
+        }
+        return NextResponse.json({ ok: true, stage: saved });
+      }, { behavior: 'immediate' });
     }
 
     return NextResponse.json({ error: 'Alvo de cena inválido.' }, { status: 400 });

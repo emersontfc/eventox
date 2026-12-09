@@ -1,11 +1,47 @@
 import 'server-only';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
-import { screenScenes, screenSettings } from '@/db/schema';
+import { screenScenes, screenSettings, settings } from '@/db/schema';
 import { isManualScreenScene } from '@/lib/gala-scenes';
 import { clearActiveProjection } from '@/lib/projection-server';
 
-export function publishScreenScene(db: ReturnType<typeof getDb>, eventId: number, sceneId: string, now: string, clearStaged = false) {
+import { customStageScene, type CustomStageFrame } from '@/lib/studio-custom-scenes';
+import { readStageFrame, writeStageFrame } from '@/lib/studio-custom-scenes-server';
+import { liveCameraScene } from '@/lib/live-camera';
+
+const previousKey = (eventId: number) => `studio:previous-cut:${eventId}`;
+type PreviousCut = { sceneId: string; stage?: CustomStageFrame };
+type Db = ReturnType<typeof getDb>;
+
+export function readPreviousScene(db: Db, eventId: number): PreviousCut | null {
+  const row = db.select({ value: settings.value }).from(settings).where(eq(settings.key, previousKey(eventId))).get();
+  try { return row ? JSON.parse(row.value) as PreviousCut : null; } catch { return null; }
+}
+
+export function rememberScreenCut(db: Db, eventId: number, nextSceneId: string, stage?: CustomStageFrame) {
+  const current = db.select({ sceneId: screenSettings.activeSceneId }).from(screenSettings)
+    .where(eq(screenSettings.eventId, eventId)).get();
+  const sceneId = current?.sceneId || 'welcome';
+  if (sceneId === liveCameraScene || (sceneId === nextSceneId && !stage)) return;
+  if (sceneId === nextSceneId && stage && JSON.stringify(readStageFrame(eventId, db)) ===
+    JSON.stringify({ name: stage.name, config: stage.config })) return;
+  const previous: PreviousCut = { sceneId, ...(sceneId === customStageScene ? { stage: readStageFrame(eventId, db) } : {}) };
+  const key = previousKey(eventId);
+  const value = JSON.stringify(previous);
+  db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+}
+
+export function restorePreviousScene(db: Db, eventId: number, now: string) {
+  const previous = readPreviousScene(db, eventId);
+  if (!previous) return null;
+  const restored = publishScreenScene(db, eventId, previous.sceneId, now, true, previous.stage, false);
+  if (restored) db.delete(settings).where(eq(settings.key, previousKey(eventId))).run();
+  return restored;
+}
+
+export function publishScreenScene(db: ReturnType<typeof getDb>, eventId: number, sceneId: string, now: string, clearStaged = false, stage?: CustomStageFrame, remember = true) {
+  if (remember) rememberScreenCut(db, eventId, sceneId, stage);
+  if (stage && sceneId === customStageScene) writeStageFrame(eventId, stage, db);
   const scene = {
     activeSceneId: sceneId,
     ...(clearStaged ? { stagedSceneId: null } : {}),

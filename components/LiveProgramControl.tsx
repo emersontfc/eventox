@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import type { LiveProgramPanelState } from '../lib/live-program';
 import { cueLabel, cueValue, rundownMomentKeys, rundownScenes } from '@/lib/studio-rundown';
+import ScaledStagePreview from './ScaledStagePreview';
+import { CustomStageCanvas } from './CustomScenesRenderer';
 import { CinemaSlide } from './CinemaSlide';
 import LiveProgramHighlights from './LiveProgramHighlights';
 import styles from './live-program.module.css';
@@ -94,9 +96,10 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
   const preparedIndex = chosenIndex >= 0 ? chosenIndex : nextIndex;
   const prepared = state?.program[preparedIndex];
   const preparedCue = state?.cues[preparedIndex] ?? null;
+  const preparedStage = preparedCue?.kind === 'custom' ? state?.assets.customStages.find(stage => stage.id === preparedCue.id) : null;
   const preparedPoll = preparedCue?.kind === 'poll' ? state?.assets.polls.find(poll => poll.id === preparedCue.id) : null;
   const slidesReady = preparedCue?.kind !== 'slides' || !!state?.assets.slides.ready;
-  const cueReady = slidesReady && (preparedCue?.kind !== 'poll' || !!preparedPoll);
+  const cueReady = slidesReady && (preparedCue?.kind !== 'custom' || !!preparedStage) && (preparedCue?.kind !== 'poll' || !!preparedPoll);
 
   return (
     <section className={styles.control} aria-labelledby="live-program-heading">
@@ -145,6 +148,11 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
                     <iframe className={styles.preview} title={`Prévia de ${cueLabel(preparedCue, state.assets)}`}
                       src={`/${encodeURIComponent(slug)}/screen?preview=1&scene=${encodeURIComponent(preparedCue.scene)}`} />
                   )}
+                  {showPreview && preparedStage && (
+                    <div className={styles.preview} aria-label={`Prévia de ${preparedStage.name}`}>
+                      <ScaledStagePreview><CustomStageCanvas config={preparedStage.config} /></ScaledStagePreview>
+                    </div>
+                  )}
                   {showPreview && preparedCue?.kind === 'slides' && state.assets.slides.first && (
                     <div className={styles.preview} aria-label="Prévia do primeiro slide">
                       <CinemaSlide slug={slug} slide={state.assets.slides.first} />
@@ -169,6 +177,7 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
                 {state.program.map((item, index) => {
                   const cue = state.cues[index];
                   const selected = index === preparedIndex;
+                  const unavailableStage = cue?.kind === 'custom' && !state.assets.customStages.some(stage => stage.id === cue.id);
                   const unavailablePoll = cue?.kind === 'poll' && !state.assets.polls.some(poll => poll.id === cue.id);
                   return (
                     <li key={keys[index]} className={index === state.currentIndex ? styles.selected : ''}
@@ -186,6 +195,12 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
                               <optgroup label="Cenas">
                                 {rundownScenes.map(scene => <option key={scene.id} value={`scene:${scene.id}`}>{scene.title}</option>)}
                               </optgroup>
+                              {(state.assets.customStages.length > 0 || unavailableStage) && (
+                                <optgroup label="Biblioteca de cenas">
+                                  {unavailableStage && <option value={cueValue(cue)}>Cena indisponível</option>}
+                                  {state.assets.customStages.map(stage => <option key={stage.id} value={`custom:${stage.id}`}>{stage.name}</option>)}
+                                </optgroup>
+                              )}
                               <optgroup label="Slides">
                                 <option value="slides:auto">Slides · automático</option>
                                 <option value="slides:manual">Slides · manual</option>

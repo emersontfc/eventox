@@ -6,7 +6,7 @@ import {
   CheckCircle2, Clock, Send, Palette, Sparkles, Volume2, Shield,
   Eye, X, Check, Users, MessageSquare, Radio, Maximize2,
   Trophy, HelpCircle, BarChart3, CalendarDays, Cloud, Flame, Plus, ChevronRight,
-  ChevronLeft, Award, ThumbsUp, ArrowRight, Music, AlertCircle, Copy, Film, Video
+  ChevronLeft, Award, ThumbsUp, ArrowRight, Music, AlertCircle, Copy, Film, Video, Undo2
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import ProjectionQueue from './ProjectionQueue';
@@ -238,7 +238,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     const { signal } = controller;
     try {
       const [screenRes, gamesRes, msgRes, wordsRes] = await Promise.all([
-        fetch(`/api/screen/${slug}`, { cache: 'no-store', signal }),
+        fetch(`/api/screen/${slug}?studio=1`, { cache: 'no-store', signal }),
         fetch(`/api/games/${slug}`, { cache: 'no-store', signal }),
         fetch(`/api/screen/${slug}/messages`, { cache: 'no-store', signal }),
         activeTab === 'interactions'
@@ -318,7 +318,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     };
   }, [slug, loadStudioState]);
 
-  async function changeScene(action: 'set-scene' | 'stage-scene' | 'publish-staged' | 'discard-staged', sceneId?: string) {
+  async function changeScene(action: 'set-scene' | 'stage-scene' | 'publish-staged' | 'discard-staged' | 'restore-previous-scene', sceneId?: string) {
     setSceneBusy(true);
     setError(null);
     try {
@@ -333,6 +333,9 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       } else if (action === 'discard-staged') {
         setStagedSceneId('');
         showToast('Prévia descartada.');
+      } else if (action === 'restore-previous-scene') {
+        setStagedSceneId('');
+        showToast('Cena anterior reposta.');
       } else {
         if (action === 'publish-staged') setStagedSceneId('');
         showToast(`${sceneTitle(sceneId ?? stagedSceneId)} enviada para o ecrã.`);
@@ -621,6 +624,8 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   };
 
   const currentScene = screenData?.settings?.activeSceneId || 'welcome';
+  const currentSceneName = screenData?.customStageName || sceneTitle(currentScene);
+  const previousScene = screenData?.previousScene;
   const manualScene = isManualScreenScene(currentScene);
   const projectorPath = projector
     ? `/${encodeURIComponent(slug)}/screen#projector=${encodeURIComponent(projector.token)}`
@@ -722,7 +727,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         <span className="studio-sync" data-connected={syncMode === 'live'} aria-live="polite">
           {loading ? 'A ligar…' : !screenData ? 'Ecrã indisponível' : syncMode === 'live' ? 'Ligação em direto' : 'Atualização periódica'}
         </span>
-        {screenData && <span>No ar <strong>{screenData.projection ? 'Projeção' : sceneTitle(currentScene)}</strong></span>}
+        {screenData && <span>No ar <strong>{screenData.projection ? 'Projeção' : currentSceneName}</strong></span>}
         {screenData && <span>{manualScene || !rotationEnabled ? 'Avanço manual' : 'Rotação automática ativa'}</span>}
         {isEmergency && <strong className="studio-alert-state">Alerta ativo</strong>}
       </div>
@@ -755,7 +760,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 </h3>
               </div>
               <span className="text-xs font-bold text-amber-300">
-                {screenData?.projection ? 'Projeção Especial' : sceneTitle(currentScene)}
+                {screenData?.projection ? 'Projeção Especial' : currentSceneName}
               </span>
             </div>
 
@@ -784,6 +789,11 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 >
                   {rotationEnabled ? <Pause size={14} /> : <Play size={14} />}
                   {rotationEnabled ? 'Usar avanço manual' : 'Ativar rotação automática'}
+                </button>
+                <button type="button" className="studio-control" disabled={sceneBusy || !previousScene || isEmergency}
+                  onClick={() => void changeScene('restore-previous-scene')}
+                  title={previousScene ? previousScene.name || sceneTitle(previousScene.id) : 'Ainda sem cena anterior'}>
+                  <Undo2 size={16} aria-hidden="true" /> Voltar à cena anterior
                 </button>
                 <button
                   onClick={handleNextScene}

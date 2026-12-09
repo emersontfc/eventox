@@ -1,3 +1,4 @@
+import { rememberScreenCut } from '@/lib/screen-scene-server';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db';
 import {
@@ -197,6 +198,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         const opened = db.insert(gameSessions).values({
           gameId: game.id, eventId, pin, status: 'lobby', currentQuestionIndex: 0, version: 1, createdAt: now,
         }).returning().get();
+        rememberScreenCut(db, eventId, 'quiz');
         const screen = { ...quizScene, activeGameId: game.id, activeGameSessionId: opened.id, sceneStartedAt: now };
         db.insert(screenSettings).values({ eventId, ...screen }).onConflictDoUpdate({
           target: screenSettings.eventId, set: { ...screen, version: screenVersion },

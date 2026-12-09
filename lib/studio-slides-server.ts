@@ -1,4 +1,5 @@
 import 'server-only';
+import { rememberScreenCut } from './screen-scene-server';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { getDb } from '@/db';
@@ -125,6 +126,7 @@ export function launchStudioSlides(db: Db, eventId: number, auto: boolean, now: 
     returnScene: live?.returnScene ?? (scene === 'slides' ? 'welcome' : scene || 'welcome'),
   } satisfies LiveSlides);
   clearActiveProjection(db, eventId);
+  rememberScreenCut(db, eventId, 'slides');
   cutTo(db, eventId, 'slides', now);
 }
 

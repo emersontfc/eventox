@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Clock, Play, Pause, RotateCcw, Radio, Sparkles, ImagePlus, Trash2, CheckCircle2, Palette, LayoutTemplate,
 } from 'lucide-react';
@@ -13,7 +13,9 @@ import {
   computeCountdownRemaining,
   type CustomCountdownConfig,
   type CustomStageConfig,
+  type CustomStageDraft,
 } from '@/lib/studio-custom-scenes';
+import ScaledStagePreview from './ScaledStagePreview';
 import { CustomCountdownStage, CustomStageCanvas } from './CustomScenesRenderer';
 
 interface Props {
@@ -22,47 +24,14 @@ interface Props {
   onUpdated?: () => void;
 }
 
-function ScaledStagePreview({ children }: { children: React.ReactNode }) {
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.32);
-
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width > 0) {
-        setScale(entry.contentRect.width / 1280);
-      }
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <div
-      ref={wrapRef}
-      className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl"
-      style={{ aspectRatio: '16 / 9' }}
-    >
-      <div
-        style={{
-          width: 1280,
-          height: 720,
-          transform: `scale(${scale})`,
-          transformOrigin: 'top left',
-          pointerEvents: 'none',
-        }}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
-
 export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated }: Props) {
   const [subTab, setSubTab] = useState<'countdown' | 'stage'>('countdown');
   const [countdown, setCountdown] = useState<CustomCountdownConfig>(DEFAULT_CUSTOM_COUNTDOWN);
   const [stage, setStage] = useState<CustomStageConfig>(DEFAULT_CUSTOM_STAGE);
+  const [stageBaseline, setStageBaseline] = useState<CustomStageConfig>(DEFAULT_CUSTOM_STAGE);
+  const [library, setLibrary] = useState<CustomStageDraft[]>([]);
+  const [prepared, setPrepared] = useState<CustomStageDraft | null>(null);
+  const [name, setName] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -76,9 +45,14 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
       .then((res) => (res.ok ? res.json() : null))
       .then((raw: unknown) => {
         if (cancelled || !raw) return;
-        const data = raw as { countdown?: CustomCountdownConfig; stage?: CustomStageConfig };
+        const data = raw as { countdown?: CustomCountdownConfig; stage?: CustomStageConfig; library?: CustomStageDraft[] };
         if (data.countdown) setCountdown({ ...DEFAULT_CUSTOM_COUNTDOWN, ...data.countdown });
-        if (data.stage) setStage({ ...DEFAULT_CUSTOM_STAGE, ...data.stage });
+        setLibrary(data.library ?? []);
+        if (data.stage) {
+          const initial = { ...DEFAULT_CUSTOM_STAGE, ...data.stage };
+          setStage(initial);
+          setStageBaseline(initial);
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -127,25 +101,38 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
     }
   };
 
-  const sendStage = async (publishToScreen = false, overrideConfig?: CustomStageConfig) => {
+  const stageIsDirty = name !== (prepared?.name ?? '') ||
+    JSON.stringify(stage) !== JSON.stringify(stageBaseline);
+
+  function prepare(draft: CustomStageDraft | null) {
+    setPrepared(draft);
+    setName(draft?.name ?? '');
+    const config = draft?.config ?? DEFAULT_CUSTOM_STAGE;
+    setStage(config);
+    setStageBaseline(config);
+  }
+
+  function selectDraft(draft: CustomStageDraft | null) {
+    if (stageIsDirty && !window.confirm('Trocar de cena sem guardar o rascunho atual?')) return;
+    prepare(draft);
+    setErrorMsg(null);
+  }
+
+  const sendStage = async (action: 'save-draft' | 'publish-draft' | 'duplicate') => {
     setSaving(true);
     setErrorMsg(null);
     try {
       const res = await fetch(`/api/events/${encodeURIComponent(slug)}/custom-scene`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          target: 'stage',
-          action: publishToScreen ? 'publish' : 'save',
-          publishToScreen,
-          config: overrideConfig || stage,
-        }),
+        body: JSON.stringify({ target: 'stage', action, id: prepared?.id, revision: prepared?.revision, name, config: stage }),
       });
-      const json = (await res.json()) as { stage?: CustomStageConfig; error?: string };
-      if (!res.ok) throw new Error(json.error || 'Erro ao guardar cena.');
-      if (json.stage) setStage({ ...DEFAULT_CUSTOM_STAGE, ...json.stage });
-      onUpdated?.();
-      showToast(publishToScreen ? 'Cena personalizada no ar!' : 'Cena personalizada guardada.');
+      const json = await res.json() as { draft?: CustomStageDraft; library?: CustomStageDraft[]; error?: string };
+      if (!res.ok || !json.draft || !json.library) throw new Error(json.error || 'Erro ao guardar cena.');
+      setLibrary(json.library);
+      prepare(json.draft);
+      if (action === 'publish-draft') onUpdated?.();
+      showToast(action === 'publish-draft' ? 'Cena enviada para o ar.' : action === 'duplicate' ? 'Cópia criada.' : 'Rascunho guardado.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao guardar cena.');
     } finally {
@@ -519,8 +506,27 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Live Scaled 16:9 Preview + Publish */}
           <div className="lg:col-span-5 lg:order-2 space-y-4 p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-white/10">
+            <div className="space-y-2">
+              <label className="block text-sm text-white">Biblioteca de cenas
+                <select value={prepared?.id ?? ''} disabled={saving || uploading}
+                  onChange={event => selectDraft(library.find(draft => draft.id === event.target.value) ?? null)}
+                  className="mt-1 w-full min-h-11 rounded-xl bg-slate-950 border border-white/20 px-3">
+                  <option value="">Nova cena</option>
+                  {library.map(draft => <option key={draft.id} value={draft.id}>{draft.name}</option>)}
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="studio-control" disabled={saving || uploading} onClick={() => selectDraft(null)}>Nova cena</button>
+                <button type="button" className="studio-control" disabled={!prepared || stageIsDirty || saving || uploading}
+                  onClick={() => void sendStage('duplicate')}>Duplicar cena</button>
+              </div>
+              <label className="block text-sm text-white">Nome na biblioteca
+                <input value={name} maxLength={100} onChange={event => setName(event.target.value)}
+                  className="mt-1 w-full min-h-11 rounded-xl bg-slate-950 border border-white/20 px-3" />
+              </label>
+            </div>
             <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block">
-              Pré-visualização Real (16:9)
+              Prévia protegida · 16:9
             </span>
 
             <ScaledStagePreview>
@@ -530,19 +536,19 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
             <div className="space-y-2.5 pt-1">
               <button
                 type="button"
-                disabled={saving}
-                onClick={() => void sendStage(true)}
+                disabled={saving || uploading || !name.trim()}
+                onClick={() => void sendStage('publish-draft')}
                 className="w-full min-h-11 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
               >
-                <Radio size={16} /> Guardar &amp; Colocar no Ar Agora
+                <Radio size={16} /> Enviar para o ar
               </button>
               <button
                 type="button"
-                disabled={saving}
-                onClick={() => void sendStage(false)}
+                disabled={saving || uploading || !name.trim()}
+                onClick={() => void sendStage('save-draft')}
                 className="w-full min-h-10 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs cursor-pointer"
               >
-                Só Guardar Rascunho
+                Guardar rascunho
               </button>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { customCountdownScene, customStageScene } from '@/lib/studio-custom-scenes';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db';
 import {
@@ -7,7 +8,7 @@ import {
 } from '@/db/schema';
 import { eq, and, desc, asc, ne, sql, inArray, isNull } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
-import { advanceScreenIfDue, publishScreenScene } from '@/lib/screen-scene-server';
+import { advanceScreenIfDue, publishScreenScene, readPreviousScene, restorePreviousScene } from '@/lib/screen-scene-server';
 import { readActiveProjection } from '@/lib/projection-server';
 import { getScreenLivePoll } from '@/lib/live-voting-server';
 import { readGuestProgram } from '@/lib/live-program-server';
@@ -16,7 +17,7 @@ import { recoverCameraScene } from '@/lib/live-camera-server';
 import { readLiveSlides } from '@/lib/studio-slides-server';
 import { readPublicTableSpotlight } from '@/lib/table-spotlight-server';
 import { tableSpotlightScene } from '@/lib/table-spotlight';
-import { readCustomCountdown, readCustomStage } from '@/lib/studio-custom-scenes-server';
+import { readCountdownFrame, readStageFrame } from '@/lib/studio-custom-scenes-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -255,17 +256,24 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .map((i: any) => ({ id: i.id, question: i.content, sender: i.senderName, votes: i.votes || 0 }));
 
     const timestamp = Date.now();
-    const previewAccess = previewOnly ? await getEventMembershipContext(event.slug) : null;
+    const previewAccess = previewOnly || query.get('studio') === '1' ? await getEventMembershipContext(event.slug) : null;
     const canPreviewProgram = Boolean(previewAccess && !previewAccess.authenticatedByPasscode &&
       hasPermission(previewAccess.role, previewAccess.permissions, 'screen:control'));
-    const guestProgram = readGuestProgram(event, canPreviewProgram);
+    const guestProgram = readGuestProgram(event, previewOnly && canPreviewProgram);
+    const studioAccess = Boolean(previewAccess && hasPermission(previewAccess.role, previewAccess.permissions, 'screen:control'));
+    const stage = settings.activeSceneId === customStageScene ? readStageFrame(event.id, db) : null;
+    const previous = studioAccess && query.get('studio') === '1' ? readPreviousScene(db, event.id) : null;
     return NextResponse.json({
       ...guestProgram,
       projection: readActiveProjection(event, timestamp),
       tableSpotlight: settings.activeSceneId === tableSpotlightScene ? readPublicTableSpotlight(event.id) : null,
       liveSlides: settings.activeSceneId === 'slides' ? readLiveSlides(event.id) : null,
-      customCountdown: readCustomCountdown(event.id, db),
-      customStage: readCustomStage(event.id, db),
+      customCountdown: settings.activeSceneId === customCountdownScene || (studioAccess && previewOnly && query.get('scene') === customCountdownScene)
+        ? readCountdownFrame(event.id, db) : null,
+      customStage: studioAccess && previewOnly && query.get('scene') === customStageScene
+        ? readStageFrame(event.id, db).config : stage?.config ?? null,
+      customStageName: stage?.name ?? null,
+      previousScene: previous ? { id: previous.sceneId, name: previous.stage?.name } : null,
       livePoll: (previewOnly ? query.get('scene') ?? settings.activeSceneId : settings.activeSceneId) === 'poll' ? getScreenLivePoll(event.id) : null,
       event: {
         id: event.id,
@@ -367,6 +375,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     const currentVersion = (currentSettings?.version || 1) + 1;
     const action = body.action || '';
 
+    if (action === 'restore-previous-scene') {
+      const restored = db.transaction((tx: typeof db) => restorePreviousScene(tx, eventId, now), { behavior: 'immediate' });
+      return restored ? NextResponse.json({ ok: true, ...restored }) :
+        NextResponse.json({ error: 'Ainda não há uma cena anterior para repor.' }, { status: 409 });
+    }
+
     // Send an explicit scene to air, clearing any photo or message currently covering the stage.
     const publishStaged = action === 'publish-staged';
     const requestedScene = action === 'set-active-scene' || action === 'set-scene' ? body.sceneId : undefined;
@@ -452,19 +466,9 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         }
         const nextSceneType = scenes[nextIdx].sceneType;
 
-        await db
-          .update(screenSettings)
-          .set({
-            activeSceneId: nextSceneType,
-            sceneStartedAt: now,
-            autoRotate: false,
-            isPaused: false,
-            version: currentVersion,
-            updatedAt: now,
-          })
-          .where(eq(screenSettings.eventId, eventId));
-
-        return NextResponse.json({ ok: true, activeSceneId: nextSceneType, version: currentVersion });
+        const updated = db.transaction((tx: typeof db) => publishScreenScene(tx, eventId, nextSceneType, now),
+          { behavior: 'immediate' });
+        return NextResponse.json({ ok: true, ...updated });
       }
     }
 

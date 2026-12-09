@@ -1,3 +1,5 @@
+import { readStageFrame } from '@/lib/studio-custom-scenes-server';
+import { customStageScene } from '@/lib/studio-custom-scenes';
 import { getDb } from '@/db';
 import { events, screenSettings, screenMessages, gameSessions, galleryMedia, settings as siteSettings } from '@/db/schema';
 import { eq, and, desc } from 'drizzle-orm';
@@ -87,12 +89,8 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
             .where(eq(siteSettings.key, `event-program:live:${event.id}`)).get()?.value;
           const arrivalsOrder = db.select({ value: siteSettings.value }).from(siteSettings)
             .where(eq(siteSettings.key, `arrivals:order:${event.id}`)).get()?.value ?? null;
-          const customCountdownSig = db.select({ value: siteSettings.value }).from(siteSettings)
-            .where(eq(siteSettings.key, `studio:custom-countdown:${event.id}`)).get()?.value ?? null;
-          const customStageSig = db.select({ value: siteSettings.value }).from(siteSettings)
-            .where(eq(siteSettings.key, `studio:custom-stage:${event.id}`)).get()?.value ?? null;
           const programOpen = hasEventStarted(event.eventDate);
-          const contentSignature = JSON.stringify([projection, gallery, schedule, liveProg, programOpen, arrivalsOrder, customCountdownSig, customStageSig]);
+          const contentSignature = JSON.stringify([projection, gallery, schedule, liveProg, programOpen, arrivalsOrder]);
           const contentChanged = contentSignature !== lastContentSignature;
 
           if (isSettingsChanged || isMsgChanged || isGameChanged || contentChanged) {
@@ -103,6 +101,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
 
             const payload = JSON.stringify({
               settings,
+              customStage: settings?.activeSceneId === customStageScene ? readStageFrame(event.id, db).config : null,
               tableSpotlight: settings?.activeSceneId === tableSpotlightScene ? readPublicTableSpotlight(event.id) : null,
               activeMessage: latestMsg || null,
               timestamp: Date.now(),

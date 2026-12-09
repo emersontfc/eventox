@@ -204,3 +204,16 @@ export function computeCountdownRemaining(config: CustomCountdownConfig, nowMs =
   }
   return { remaining: Math.max(0, config.durationSeconds), finished: false };
 }
+
+export type CustomStageDraft = {
+  id: string;
+  name: string;
+  revision: number;
+  config: CustomStageConfig;
+};
+
+export type CustomStageFrame = Pick<CustomStageDraft, 'name' | 'config'>;
+
+export function isCustomStageId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
+}

@@ -178,6 +178,14 @@ export const staffGuide: GuideChapter[] = [
         steps: ['Mantém o avanço manual durante os momentos que dependem do MC. O operador muda de cena quando a equipa der o sinal.'],
       },
       {
+        title: 'Prepara cenas na biblioteca',
+        description: 'Em Estúdio Live → Cenas Criativas → Cena Personalizável, dá um nome à cena e usa Guardar rascunho. Podes reabrir um rascunho pela biblioteca ou usar Duplicar cena. Confere a prévia 16:9 e escolhe Enviar para o ar quando for o momento.',
+        steps: [
+          'Para ligar a cena a um momento, escolhe-a no grupo Biblioteca de cenas dentro do Roteiro de palco. Prepara o momento e lança-o quando o MC der o sinal.',
+          'Se fizeres um corte cedo demais, usa Voltar à cena anterior no monitor No ar.',
+        ],
+      },
+      {
         title: 'Projeta a sequência do formando',
         description: 'Em Slides, adiciona as fotografias, escolhe molduras individuais ou com várias imagens e aplica transições. Podes preparar a sequência só com fotos. Guarda o rascunho, verifica a prévia e escolhe Enviar sequência para o ar.',
       },
