@@ -22,8 +22,12 @@ export default function McPanel({ slug, onDirtyChange }: { slug: string; onDirty
 
   const load = useCallback(async (signal: AbortSignal) => {
     const response = await fetch(endpoint, { cache: 'no-store', signal });
-    const result = await response.json() as McPanelData & { error?: string };
-    if (!response.ok) throw new Error(result.error || 'Não foi possível carregar a área do MC.');
+    const text = await response.text();
+    let result: (McPanelData & { error?: string }) | null = null;
+    try { result = JSON.parse(text) as McPanelData & { error?: string }; } catch {}
+    if (!response.ok || !result) {
+      throw new Error(result?.error || 'Não foi possível carregar a área do MC.');
+    }
     if (!signal.aborted) setData(result);
   }, [endpoint]);
 
@@ -54,9 +58,11 @@ export default function McPanel({ slug, onDirtyChange }: { slug: string; onDirty
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(draft),
       });
-      const result = await response.json() as { brief: McBrief; error?: string };
-      if (!response.ok) throw new Error(result.error || 'Não foi possível guardar.');
-      setData(previous => previous ? { ...previous, brief: result.brief } : previous);
+      const text = await response.text();
+      let result: { brief?: McBrief; error?: string } | null = null;
+      try { result = JSON.parse(text) as { brief?: McBrief; error?: string }; } catch {}
+      if (!response.ok || !result?.brief) throw new Error(result?.error || 'Não foi possível guardar.');
+      setData(previous => previous ? { ...previous, brief: result.brief! } : previous);
       setDraft(null);
       setNotice('Área do MC atualizada.');
     } catch (failure) {

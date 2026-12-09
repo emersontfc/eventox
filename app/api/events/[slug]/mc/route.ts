@@ -19,7 +19,17 @@ function reply(body: object, status = 200) {
 
 function readBrief(db: ReturnType<typeof getDb>, eventId: number): McBrief {
   const record = db.select({ value: settings.value }).from(settings).where(eq(settings.key, keyFor(eventId))).get();
-  return record ? JSON.parse(record.value) as McBrief : { instructions: '', activities: '', revision: 0 };
+  if (!record?.value) return { instructions: '', activities: '', revision: 0 };
+  try {
+    const parsed = JSON.parse(record.value) as Partial<McBrief>;
+    return {
+      instructions: typeof parsed.instructions === 'string' ? parsed.instructions : '',
+      activities: typeof parsed.activities === 'string' ? parsed.activities : '',
+      revision: typeof parsed.revision === 'number' && Number.isSafeInteger(parsed.revision) ? parsed.revision : 0,
+    };
+  } catch {
+    return { instructions: '', activities: '', revision: 0 };
+  }
 }
 
 export async function GET(_request: Request, { params }: Context) {
@@ -40,8 +50,9 @@ export async function GET(_request: Request, { params }: Context) {
       brief: canReadBrief ? readBrief(getDb(), event.id) : null,
     };
     return reply(panel);
-  } catch {
-    return reply({ error: 'Não foi possível carregar a área do MC.' }, 500);
+  } catch (err) {
+    console.error('[MC GET error]', err);
+    return reply({ error: err instanceof Error ? err.message : 'Não foi possível carregar a área do MC.' }, 500);
   }
 }
 
@@ -74,7 +85,8 @@ export async function PUT(request: Request, { params }: Context) {
     if (!saved) return reply({ error: 'As instruções foram alteradas noutro separador. Atualiza a página antes de guardar.' }, 409);
 
     return reply({ brief: saved });
-  } catch {
-    return reply({ error: 'Não foi possível guardar a área do MC.' }, 500);
+  } catch (err) {
+    console.error('[MC PUT error]', err);
+    return reply({ error: err instanceof Error ? err.message : 'Não foi possível guardar a área do MC.' }, 500);
   }
 }
