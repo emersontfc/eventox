@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import { screenSettings, settings } from '../db/schema';
 import type { ProgramItem } from './event-program';
-import { invitationStart } from './guest-invitation';
+import { hasEventStarted } from './guest-invitation';
 import { readProgram } from './event-program-server';
 import { rundownPolls, takeRundownPoll } from './live-voting-server';
 import { launchStudioSlides, rundownSlides } from './studio-slides-server';
@@ -87,7 +87,7 @@ export function readLiveProgram(eventId: number, published: ProgramItem[]): Publ
 }
 
 export function readGuestProgram(event: { id: number; slug: string; eventDate: string }, staff = false): GuestProgram {
-  if (!staff && !(Date.now() >= invitationStart(event.eventDate).getTime())) {
+  if (!staff && !hasEventStarted(event.eventDate)) {
     return { programVisible: false, program: [], liveProgram: { status: 'ready', current: null, next: null, startedAt: null } };
   }
 

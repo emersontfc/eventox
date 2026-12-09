@@ -1,9 +1,9 @@
 import 'server-only';
 import { and, eq, inArray, ne, or, isNull } from 'drizzle-orm';
 import { getDb } from '../db';
-import { events, guestInvitations, guests, guestTables, menuItems } from '../db/schema';
+import { events, guestInvitations, guests, guestTables } from '../db/schema';
 import { invitationDates, type GuestInvitationData } from './guest-invitation';
-import { readMenuSections } from './menu-sections-server';
+import { readGuestMenu } from './menu-sections-server';
 import { readGuestProgram } from './live-program-server';
 
 export const isGuestInvitationToken = (token: unknown): token is string =>
@@ -53,15 +53,13 @@ export async function readGuestInvitation(token: string): Promise<GuestInvitatio
   });
 
   const programme = dates.dayOpen ? readGuestProgram({ ...event, id: invite.eventId }) : { programVisible: false, program: [], liveProgram: null };
-  const menu = dates.dayOpen ? db.select({
-    id: menuItems.id, name: menuItems.name, description: menuItems.description, category: menuItems.category, unit: menuItems.unit,
-  }).from(menuItems).where(and(eq(menuItems.eventId, invite.eventId), eq(menuItems.available, true))).all() : [];
+  const { menuVisible, menu, menuSections } = readGuestMenu({ ...event, id: invite.eventId }, false, db);
 
   return {
     title: event.title, hostName: event.hostName, venue: event.venue, coverTheme: event.coverTheme,
     eventSlug: event.slug,
     photoAlbumUrl: dates.dayOpen ? event.photoAlbumUrl : null,
-    ...programme, ...dates, members, menu, menuSections: dates.dayOpen ? readMenuSections(invite.eventId, db) : [],
+    ...programme, ...dates, members, menuVisible, menu, menuSections,
   };
 }
 

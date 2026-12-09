@@ -29,7 +29,7 @@ export const guestGuide: GuideChapter[] = [
       },
       {
         title: 'Consulta o programa e o local',
-        description: 'Em Programa, vê os horários publicados e acompanha o momento atual quando a organização o assinalar. Em Local e traje, consulta a morada e as orientações da organização. O programa fica visível à hora de início indicada no convite. No convite pessoal, o cardápio abre no dia do evento.',
+        description: 'Em Programa, vê os horários publicados e acompanha o momento atual quando a organização o assinalar. Em Local e traje, consulta a morada e as orientações da organização. O programa e o cardápio ficam visíveis à hora de início indicada no convite.',
         links: [{ label: 'Programa', href: '?tab=schedule' }, { label: 'Local e traje', href: '?tab=info' }],
       },
     ],

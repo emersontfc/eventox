@@ -1,5 +1,6 @@
 import 'server-only';
 import { and, asc, eq, ne } from 'drizzle-orm';
+import { hasEventStarted } from '@/lib/guest-invitation';
 import { getDb } from '@/db';
 import { menuItems, menuSections, settings } from '@/db/schema';
 import {
@@ -187,4 +188,16 @@ export function deleteMenuSection(
   }, { behavior: 'immediate' });
 
   return { ok: true };
+}
+
+export function readGuestMenu(event: { id: number; eventDate: string }, staff = false, db = getDb()) {
+  if (!staff && !hasEventStarted(event.eventDate)) {
+    return { menuVisible: false, menu: [], menuSections: [], effectiveSections: [] };
+  }
+  const eventId = event.id;
+  const menu = db.select({
+    id: menuItems.id, name: menuItems.name, category: menuItems.category,
+    description: menuItems.description, stock: menuItems.stock, unit: menuItems.unit,
+  }).from(menuItems).where(and(eq(menuItems.eventId, eventId), eq(menuItems.available, true))).all();
+  return { menuVisible: true, menu, menuSections: readMenuSections(eventId, db), effectiveSections: readEffectiveMenuSections(eventId, db) };
 }

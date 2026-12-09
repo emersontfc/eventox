@@ -239,7 +239,7 @@ export default function InvitationView({ token, initial }: { token: string; init
               <Clock3 size={21} aria-hidden="true" />
               <div>
                 <h2>No dia do evento</h2>
-                <p>O cardápio abre no dia do evento{opensAt ? `, a partir das 00:00 (hora local)` : ''}.</p>
+                <p>O cardápio ficará disponível à hora de início indicada no convite.</p>
               </div>
             </section>
           </>
@@ -278,7 +278,8 @@ export default function InvitationView({ token, initial }: { token: string; init
                 )}
               </>
             ) : null}
-            {section === 'cardapio' && <InvitationMenu items={data.menu} sections={data.menuSections} />}
+            {section === 'cardapio' && (data.menuVisible ? <InvitationMenu items={data.menu} sections={data.menuSections} /> :
+              <p role="status">O cardápio ficará disponível à hora de início indicada no convite.</p>)}
             {section === 'galeria' && data.eventSlug && (
               <EventGallerySection slug={data.eventSlug} photoAlbumUrl={data.photoAlbumUrl} />
             )}

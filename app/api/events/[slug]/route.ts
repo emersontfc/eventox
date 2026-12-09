@@ -2,22 +2,14 @@ import { readGuestProgram } from '@/lib/live-program-server';
 import { rankGuestNames } from '@/lib/guest-name-search';
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../db';
-import { events, guestTables, guests, menuItems, playlist, galleryMedia, guestbookMessages, guestInvitations, settings } from '../../../../db/schema';
+import { events, guestTables, guests, playlist, galleryMedia, guestbookMessages, guestInvitations, settings } from '../../../../db/schema';
 import { eq, and, count, desc, inArray, sql, ne, notExists, or, isNull } from 'drizzle-orm';
 import { hasGuestInvitation } from '../../../../lib/guest-invitation-server';
 import { EVENT_THEMES } from '../../../../lib/event-themes';
-import { readEffectiveMenuSections, readMenuSections } from '../../../../lib/menu-sections-server';
+import { readGuestMenu } from '../../../../lib/menu-sections-server';
 import { getEventMembershipContext, isEventAdmin } from '../../../../lib/auth';
 
 export const dynamic = 'force-dynamic';
-
-function readPublishedMenu(eventId: number, db: ReturnType<typeof getDb>) {
-  const menu = db.select({
-    id: menuItems.id, name: menuItems.name, category: menuItems.category,
-    description: menuItems.description, stock: menuItems.stock, unit: menuItems.unit,
-  }).from(menuItems).where(and(eq(menuItems.eventId, eventId), eq(menuItems.available, true))).all();
-  return { menu, menuSections: readMenuSections(eventId, db), effectiveSections: readEffectiveMenuSections(eventId, db) };
-}
 
 export async function GET(request: Request, context: { params: Promise<{ slug: string }> }) {
   try {
@@ -38,7 +30,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     }
 
     if (summaryType === 'menu') {
-      return NextResponse.json(readPublishedMenu(event.id, db), { headers: { 'Cache-Control': 'no-store' } });
+      const access = await getEventMembershipContext(event.slug);
+      return NextResponse.json(readGuestMenu(event, Boolean(access && !access.authenticatedByPasscode), db), {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
     }
 
     if (summaryType === 'guests') {
@@ -49,7 +44,8 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       });
     }
 
-    const admin = await isEventAdmin(slug);
+    const access = await getEventMembershipContext(event.slug);
+    const admin = Boolean(access);
 
     // Get event tables & guests stats
     const tables = await db.select().from(guestTables).where(eq(guestTables.eventId, event.id));
@@ -66,7 +62,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     const pendingCount = allGuests.filter((g: any) => g.status === 'pendente').length;
 
     // Get menu highlights for guests showcase
-    const publishedMenu = readPublishedMenu(event.id, db);
+    const publishedMenu = readGuestMenu(event, Boolean(access && !access.authenticatedByPasscode), db);
 
     // Get all songs for playlist showcase ordered by position
     const songs = await db.select().from(playlist)
@@ -115,7 +111,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       guestbook: guestbook.map((g: any) => ({ id: g.id, senderName: g.senderName, relationship: g.relationship, message: g.message, createdAt: g.createdAt })),
       gallery: media.map((m: any) => ({ id: m.id, key: m.key, mime: m.mime, uploader: m.uploader, createdAt: m.createdAt })),
       admin,
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e) {
     return NextResponse.json({ error: 'Erro ao carregar evento.' }, { status: 500 });
   }

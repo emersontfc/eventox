@@ -139,6 +139,7 @@ export default function EventClientView({
   const [confirmedCount, setConfirmedCount] = useState<number>(0);
 
   // Menu / Catering state
+  const [menuVisible, setMenuVisible] = useState<boolean | null>(null);
   const [menuSections, setMenuSections] = useState<CustomMenuSection[]>(emptyMenuSections);
   const [effectiveSections, setEffectiveSections] = useState<EffectiveMenuSection[] | undefined>(undefined);
   const [menuItemsList, setMenuItemsList] = useState<MenuItemDisplay[]>([]);
@@ -192,9 +193,6 @@ export default function EventClientView({
         if (data.event?.coverTheme) setCurrentTheme(data.event.coverTheme);
         if (data.playlist) setPlaylist(data.playlist);
         if (typeof data.stats?.confirmedGuests === 'number') setConfirmedCount(data.stats.confirmedGuests);
-        if (data.menu && Array.isArray(data.menu)) setMenuItemsList(data.menu);
-        if (Array.isArray(data.menuSections)) setMenuSections(data.menuSections);
-        if (Array.isArray(data.effectiveSections)) setEffectiveSections(data.effectiveSections);
       } catch {
         // Non-blocking
       }
@@ -253,13 +251,21 @@ export default function EventClientView({
   const refreshMenu = useCallback(async (signal: AbortSignal) => {
     const response = await fetch(`/api/events/${encodeURIComponent(event.slug)}?summary=menu`, { cache: 'no-store', signal });
     if (!response.ok) return;
-    const data = await response.json() as { menu: MenuItemDisplay[]; menuSections: CustomMenuSection[]; effectiveSections?: EffectiveMenuSection[] };
+    const data = await response.json() as { menuVisible: boolean; menu: MenuItemDisplay[]; menuSections: CustomMenuSection[]; effectiveSections?: EffectiveMenuSection[] };
     if (!signal.aborted) {
+      setMenuVisible(data.menuVisible);
       setMenuItemsList(data.menu);
       setMenuSections(data.menuSections);
       if (Array.isArray(data.effectiveSections)) setEffectiveSections(data.effectiveSections);
     }
   }, [event.slug]);
+
+  useEffect(() => {
+    if (activeTab !== 'menu') return;
+    const controller = new AbortController();
+    void refreshMenu(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [activeTab, refreshMenu]);
 
   useLiveRefresh(activeTab === 'menu', refreshMenu);
 
@@ -1091,7 +1097,13 @@ export default function EventClientView({
         </section>
       )}
 
-      {activeTab === 'menu' && <PublicEventMenu items={menuItemsList} sections={menuSections} effectiveSections={effectiveSections} />}
+      {activeTab === 'menu' && (menuVisible ? (
+        <PublicEventMenu items={menuItemsList} sections={menuSections} effectiveSections={effectiveSections} />
+      ) : (
+        <p className="portal-program-waiting" role="status">
+          {menuVisible === null ? 'A carregar o cardápio…' : 'O cardápio ficará disponível à hora de início indicada no convite.'}
+        </p>
+      ))}
 
       {activeTab === 'mural' && <GuestbookMural slug={event.slug} />}
 

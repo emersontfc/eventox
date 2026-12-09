@@ -13,6 +13,7 @@ export type GuestInvitationData = {
   eventSlug: string | null;
   photoAlbumUrl: string | null;
   programVisible: boolean;
+  menuVisible: boolean;
   liveProgram: PublicLiveProgram | null;
   members: {
     index: number;
@@ -31,6 +32,10 @@ export function invitationStart(eventDate: string) {
   const date = eventDate.trim();
   const local = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(date);
   return new Date(local ? `${date}+02:00` : date);
+}
+
+export function hasEventStarted(eventDate: string, now = Date.now()) {
+  return now >= invitationStart(eventDate).getTime();
 }
 
 export function invitationDates(eventDate: string, now = Date.now()) {

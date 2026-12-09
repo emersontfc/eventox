@@ -8,7 +8,7 @@ import { advanceScreenIfDue } from '@/lib/screen-scene-server';
 import { readPublicTableSpotlight } from '@/lib/table-spotlight-server';
 import { tableSpotlightScene } from '@/lib/table-spotlight';
 
-import { invitationStart } from '@/lib/guest-invitation';
+import { hasEventStarted } from '@/lib/guest-invitation';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,7 +91,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
             .where(eq(siteSettings.key, `studio:custom-countdown:${event.id}`)).get()?.value ?? null;
           const customStageSig = db.select({ value: siteSettings.value }).from(siteSettings)
             .where(eq(siteSettings.key, `studio:custom-stage:${event.id}`)).get()?.value ?? null;
-          const programOpen = Date.now() >= invitationStart(event.eventDate).getTime();
+          const programOpen = hasEventStarted(event.eventDate);
           const contentSignature = JSON.stringify([projection, gallery, schedule, liveProg, programOpen, arrivalsOrder, customCountdownSig, customStageSig]);
           const contentChanged = contentSignature !== lastContentSignature;
 
