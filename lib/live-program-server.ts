@@ -9,7 +9,7 @@ import { rundownPolls, takeRundownPoll } from './live-voting-server';
 import { launchStudioSlides, rundownSlides } from './studio-slides-server';
 import { publishScreenScene } from './screen-scene-server';
 import { rundownMomentKeys, type RundownCue } from './studio-rundown';
-import type { LiveProgramPanelState, OperatorLiveProgram, PublicLiveProgram } from './live-program';
+import type { GuestProgram, LiveProgramPanelState, OperatorLiveProgram, PublicLiveProgram } from './live-program';
 
 type StoredProgram =
   | { status: 'ready' | 'complete'; version: number }
@@ -85,6 +85,14 @@ export function readLiveProgram(eventId: number, published: ProgramItem[]): Publ
   return publicState(state, published, currentIndex);
 }
 
+export function readGuestProgram(eventId: number, slug: string, preview = false): GuestProgram {
+  const db = getDb();
+  const state = readStoredProgram(db, eventId);
+  const program = state.status === 'ready' && !preview ? [] : readProgram(eventId, slug, db).published;
+  const index = state.status === 'live' ? findCurrentIndex(state, program) : null;
+  return { program, liveProgram: publicState(state, program, index) };
+}
+
 function panelState(db: Db, eventId: number, permissions: RundownPermissions, state: OperatorLiveProgram): LiveProgramPanelState {
   return {
     ...state, ...permissions,
@@ -142,6 +150,8 @@ export function updateLiveProgram(eventId: number, slug: string, revision: strin
     if (action.type === 'reset') {
       updated = { status: 'ready', version };
     } else if (action.type === 'complete') {
+      if (state.status === 'complete') return result();
+      if (state.status === 'ready') return result('Inicia o programa antes de o concluir.');
       updated = { status: 'complete', version };
     } else {
       const index = 'index' in action ? action.index :

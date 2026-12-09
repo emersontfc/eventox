@@ -5021,3 +5021,26 @@ button.search-result-item {
 .list-panel .deleted-guest-row td { background: #fbf7f6; }
 .status.eliminado { background: #f3e5e8; color: #792b40; }
 .deleted-guest-row .row-buttons button { color: #792b40; }
+
+.portal-nav .portal-brand { text-decoration: none; white-space: nowrap; }
+.portal-nav .portal-nav-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.portal-nav .portal-nav-actions > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  text-align: center;
+}
+.portal-nav-actions svg { flex-shrink: 0; }
+.portal-program-waiting { margin: 0 auto; text-align: center; color: var(--portal-text-secondary); }
+@media (max-width: 600px) {
+  .portal-nav .portal-nav-actions { width: 100%; justify-content: stretch; }
+  .portal-nav .portal-nav-actions > :is(a, button) {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.15;
+    font-size: .75rem;
+  }
+}

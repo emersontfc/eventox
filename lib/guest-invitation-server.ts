@@ -3,9 +3,8 @@ import { and, eq, inArray, ne, or, isNull } from 'drizzle-orm';
 import { getDb } from '../db';
 import { events, guestInvitations, guests, guestTables, menuItems } from '../db/schema';
 import { invitationDates, type GuestInvitationData } from './guest-invitation';
-import { readProgram } from './event-program-server';
 import { readMenuSections } from './menu-sections-server';
-import { readLiveProgram } from './live-program-server';
+import { readGuestProgram } from './live-program-server';
 
 export const isGuestInvitationToken = (token: unknown): token is string =>
   typeof token === 'string' && /^[a-z0-9_-]{43}$/i.test(token);
@@ -53,7 +52,7 @@ export async function readGuestInvitation(token: string): Promise<GuestInvitatio
     }];
   });
 
-  const program = dates.dayOpen ? (await readProgram(invite.eventId, event.slug)).published : [];
+  const programme = dates.dayOpen ? readGuestProgram(invite.eventId, event.slug) : { program: [], liveProgram: null };
   const menu = dates.dayOpen ? db.select({
     id: menuItems.id, name: menuItems.name, description: menuItems.description, category: menuItems.category, unit: menuItems.unit,
   }).from(menuItems).where(and(eq(menuItems.eventId, invite.eventId), eq(menuItems.available, true))).all() : [];
@@ -62,8 +61,7 @@ export async function readGuestInvitation(token: string): Promise<GuestInvitatio
     title: event.title, hostName: event.hostName, venue: event.venue, coverTheme: event.coverTheme,
     eventSlug: event.slug,
     photoAlbumUrl: dates.dayOpen ? event.photoAlbumUrl : null,
-    liveProgram: dates.dayOpen ? await readLiveProgram(invite.eventId, program) : null,
-    ...dates, members, program, menu, menuSections: dates.dayOpen ? readMenuSections(invite.eventId, db) : [],
+    ...programme, ...dates, members, menu, menuSections: dates.dayOpen ? readMenuSections(invite.eventId, db) : [],
   };
 }
 

@@ -7,11 +7,10 @@ import {
 } from '@/db/schema';
 import { eq, and, desc, asc, ne, sql, inArray, isNull } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
-import { readProgram } from '@/lib/event-program-server';
 import { advanceScreenIfDue, publishScreenScene } from '@/lib/screen-scene-server';
 import { readActiveProjection } from '@/lib/projection-server';
 import { getScreenLivePoll } from '@/lib/live-voting-server';
-import { readLiveProgram } from '@/lib/live-program-server';
+import { readGuestProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
 import { recoverCameraScene } from '@/lib/live-camera-server';
 import { readLiveSlides } from '@/lib/studio-slides-server';
@@ -256,14 +255,15 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .map((i: any) => ({ id: i.id, question: i.content, sender: i.senderName, votes: i.votes || 0 }));
 
     const timestamp = Date.now();
-    const program = (await readProgram(event.id, event.slug)).published;
+    const canPreviewProgram = previewOnly && await isEventAdmin(slug, 'screen:control');
+    const guestProgram = readGuestProgram(event.id, event.slug, canPreviewProgram);
     return NextResponse.json({
+      ...guestProgram,
       projection: readActiveProjection(event, timestamp),
       tableSpotlight: settings.activeSceneId === tableSpotlightScene ? readPublicTableSpotlight(event.id) : null,
       liveSlides: settings.activeSceneId === 'slides' ? readLiveSlides(event.id) : null,
       customCountdown: readCustomCountdown(event.id, db),
       customStage: readCustomStage(event.id, db),
-      liveProgram: readLiveProgram(event.id, program),
       livePoll: (previewOnly ? query.get('scene') ?? settings.activeSceneId : settings.activeSceneId) === 'poll' ? getScreenLivePoll(event.id) : null,
       event: {
         id: event.id,
@@ -289,7 +289,6 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       photos,
       quotes,
       recentArrivals: recentGuests,
-      program,
       activeGameSession: activeGameSessionData,
       interactions: {
         wordCloud: wordCloudItems,

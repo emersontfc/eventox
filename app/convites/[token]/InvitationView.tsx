@@ -239,7 +239,7 @@ export default function InvitationView({ token, initial }: { token: string; init
               <Clock3 size={21} aria-hidden="true" />
               <div>
                 <h2>No dia do evento</h2>
-                <p>Programa e cardápio disponíveis no dia do evento{opensAt ? `, a partir das 00:00 (hora local)` : ''}.</p>
+                <p>O cardápio abre no dia do evento{opensAt ? `, a partir das 00:00 (hora local)` : ''}.</p>
               </div>
             </section>
           </>
@@ -268,8 +268,14 @@ export default function InvitationView({ token, initial }: { token: string; init
             </div>
             {section === 'programa' ? (
               <>
-                {data.liveProgram && <LiveProgramHighlights state={data.liveProgram} />}
-                <ProgramTimeline items={data.program} />
+                {data.liveProgram?.status === 'ready' ? (
+                  <p role="status">O programa ficará disponível quando começar.</p>
+                ) : (
+                  <>
+                    {data.liveProgram && <LiveProgramHighlights state={data.liveProgram} />}
+                    <ProgramTimeline items={data.program} />
+                  </>
+                )}
               </>
             ) : null}
             {section === 'cardapio' && <InvitationMenu items={data.menu} sections={data.menuSections} />}

@@ -2,7 +2,8 @@
 import PublicEventMenu from '../../components/PublicEventMenu';
 import ProgramTimeline from '../../components/ProgramTimeline';
 import { emptyMenuSections, type CustomMenuSection, type EffectiveMenuSection } from '../../lib/menu-categories';
-import type { ProgramItem } from '../../lib/event-program';
+import type { GuestProgram } from '../../lib/live-program';
+import LiveProgramHighlights from '../../components/LiveProgramHighlights';
 
 import React, { useCallback, useState, useEffect } from 'react';
 import {
@@ -77,18 +78,19 @@ const guestStatuses: Record<string, string> = {
 export default function EventClientView({
   event,
   initialAdmin = false,
-  program,
+  initialProgram,
   openAccess = false,
   canChangeTheme = false,
 }: {
   event: EventData;
   initialAdmin: boolean;
   openAccess: boolean;
-  program: ProgramItem[];
+  initialProgram: GuestProgram;
   canChangeTheme: boolean;
 }) {
   const isAdmin = initialAdmin;
   const [activeTab, setActiveTab] = useState<'seating' | 'music' | 'schedule' | 'menu' | 'mural' | 'gallery' | 'info'>('seating');
+  const [{ program, liveProgram }, setProgram] = useState(initialProgram);
   const [showConfetti, setShowConfetti] = useState(false);
 
   // Theme & Template state
@@ -260,6 +262,15 @@ export default function EventClientView({
   }, [event.slug]);
 
   useLiveRefresh(activeTab === 'menu', refreshMenu);
+
+  const refreshProgram = useCallback(async (signal: AbortSignal) => {
+    const response = await fetch(`/api/events/${encodeURIComponent(event.slug)}?summary=program`, { cache: 'no-store', signal });
+    if (!response.ok) return;
+    const data = await response.json() as GuestProgram;
+    if (!signal.aborted) setProgram(data);
+  }, [event.slug]);
+
+  useLiveRefresh(activeTab === 'schedule', refreshProgram);
 
   useEffect(() => {
     const name = searchQuery.trim();
@@ -449,35 +460,29 @@ export default function EventClientView({
 
       {/* Top Luxury Navigation */}
       <header className="portal-nav">
-        <div className="portal-brand" onClick={() => (window.location.href = '/')}>
+        <a className="portal-brand" href="/" aria-label="Eventox, página inicial">
           <Sparkles size={20} className="portal-icon" />
           <span>Eventox</span>
-        </div>
-        <div className="portal-nav-actions">
+        </a>
+        <nav className="portal-nav-actions" aria-label="Ações do evento">
           <a className="outline-pill" href={`/${encodeURIComponent(event.slug)}/docs`}>
             <BookOpen size={15} aria-hidden="true" /> Guia do evento
           </a>
+          {canChangeTheme && (
+            <button type="button" className="outline-pill" onClick={() => setShowThemeModal(true)}>
+              <Palette size={15} aria-hidden="true" /> Aparência
+            </button>
+          )}
           {isAdmin ? (
-            <div className="flex items-center gap-2">
-              {canChangeTheme && <button
-                type="button"
-                className="outline-pill"
-                onClick={() => setShowThemeModal(true)}
-                style={{ borderColor: theme.accentColor, color: theme.accentColor, cursor: 'pointer', background: 'transparent' }}
-                title="Mudar Template & Identidade Visual do Evento"
-              >
-                <Palette size={15} /> Escolher Template
-              </button>}
-              <a className="primary-pill" href={`/${event.slug}/organizar`}>
-                <Shield size={16} /> Voltar ao painel
-              </a>
-            </div>
+            <a className="primary-pill" href={`/${event.slug}/organizar`}>
+              <Shield size={16} aria-hidden="true" /> Voltar ao painel
+            </a>
           ) : (
             <a className="outline-pill" href={`/conta?continuar=${encodeURIComponent(`/${event.slug}/organizar`)}`}>
-              <Lock size={15} /> Entrar como equipa
+              <Lock size={15} aria-hidden="true" /> Entrar como equipa
             </a>
           )}
-        </div>
+        </nav>
       </header>
 
       {/* Hero Section with refined aesthetics based on chosen template */}
@@ -1072,10 +1077,17 @@ export default function EventClientView({
           <div className="capabilities-header" style={{ textAlign: 'center', marginBottom: '25px' }}>
             <span className="overline">MOMENTOS DA NOITE</span>
             <h2>Programa do evento</h2>
-            <p>Conhece os principais momentos planeados para esta grande celebração.</p>
+
           </div>
 
-          <ProgramTimeline items={program} />
+          {liveProgram.status === 'ready' ? (
+            <p className="portal-program-waiting" role="status">O programa ficará disponível quando começar.</p>
+          ) : (
+            <>
+              <LiveProgramHighlights state={liveProgram} />
+              <ProgramTimeline items={program} />
+            </>
+          )}
         </section>
       )}
 

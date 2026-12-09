@@ -1,3 +1,4 @@
+import { readGuestProgram } from '@/lib/live-program-server';
 import { rankGuestNames } from '@/lib/guest-name-search';
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../db';
@@ -29,6 +30,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     }
 
     const summaryType = new URL(request.url).searchParams.get('summary');
+    if (summaryType === 'program') {
+      return NextResponse.json(readGuestProgram(event.id, event.slug), { headers: { 'Cache-Control': 'no-store' } });
+    }
+
     if (summaryType === 'menu') {
       return NextResponse.json(readPublishedMenu(event.id, db), { headers: { 'Cache-Control': 'no-store' } });
     }
