@@ -12,6 +12,7 @@ type RelayFrame = { sequence: number; bytes: Uint8Array<ArrayBuffer>; receivedAt
 type Broadcast = {
   session: string;
   until: number;
+  lan: boolean;
   caption: CameraCaption | null;
   viewers: Map<string, Viewer>;
   frame?: RelayFrame;
@@ -70,12 +71,12 @@ function currentBroadcast(eventId: number) {
   return channel;
 }
 
-export function startCamera(eventId: number): CameraState {
+export function startCamera(eventId: number, lan = true): CameraState {
   if (currentBroadcast(eventId)) throw new CameraError('Já há uma câmara no ar neste evento.');
   if (readScreenState(eventId)?.emergencyMode) throw new CameraError('A câmara fica disponível depois de encerrares o aviso ativo.');
   const db = getDb();
   const now = Date.now();
-  const channel: Broadcast = { session: randomUUID(), until: now + lease, caption: null, viewers: new Map() };
+  const channel: Broadcast = { session: randomUUID(), until: now + lease, lan, caption: null, viewers: new Map() };
   db.transaction((tx: typeof db) => {
     const previous = tx.select({ scene: screenSettings.activeSceneId }).from(screenSettings)
       .where(eq(screenSettings.eventId, eventId)).get()?.scene;
@@ -85,7 +86,7 @@ export function startCamera(eventId: number): CameraState {
     publishScreenScene(tx, eventId, liveCameraScene, new Date(now).toISOString());
   }, { behavior: 'immediate' });
   live.set(eventId, channel);
-  return { session: channel.session, now, caption: null };
+  return { session: channel.session, now, caption: null, lan };
 }
 
 function ownerBroadcast(eventId: number, session: string) {
@@ -107,7 +108,7 @@ export function pollCamera(eventId: number, session: string): CameraState {
   const now = Date.now();
   channel.until = now + lease;
   const viewers = Array.from(channel.viewers.values());
-  return { session, now, caption: null, relay: viewers.some(viewer => viewer.relay === true),
+  return { session, now, caption: null, lan: channel.lan, relay: !channel.lan && viewers.some(viewer => viewer.relay === true),
     viewers: viewers.flatMap(({ viewer, version, offer }) => offer ? [{ viewer, version, offer }] satisfies CameraSignal[] : []) };
 
 }
@@ -128,6 +129,7 @@ export function cameraViewer(eventId: number, viewerId: string, offer?: CameraDe
   const channel = currentBroadcast(eventId);
   const now = Date.now();
   if (!channel) return { session: null, now, caption: null };
+  if (channel.lan) relay = false;
   let viewer = channel.viewers.get(viewerId);
   if ((offer || relay) && session === channel.session && (!viewer || offer || !viewer.relay)) {
     if (!viewer && channel.viewers.size >= maxViewers) throw new CameraError('Há demasiados ecrãs ligados à câmara.');
@@ -136,11 +138,12 @@ export function cameraViewer(eventId: number, viewerId: string, offer?: CameraDe
   }
   if (viewer) viewer.updatedAt = now;
   const caption = channel.caption && channel.caption.expiresAt > now ? channel.caption : null;
-  return { session: channel.session, now, caption, ...(viewer?.answer ? { answer: viewer.answer } : {}) };
+  return { session: channel.session, now, caption, lan: channel.lan, ...(viewer?.answer ? { answer: viewer.answer } : {}) };
 }
 
 export function putCameraFrame(eventId: number, session: string, bytes: Uint8Array<ArrayBuffer>) {
   const channel = ownerBroadcast(eventId, session);
+  if (channel.lan) throw new CameraError('O modo LAN só aceita vídeo direto.', 403);
   const now = Date.now();
   if (channel.frame && now - channel.frame.receivedAt < 65) return;
   channel.frame = { sequence: (channel.frame?.sequence ?? 0) + 1, bytes, receivedAt: now };

@@ -9,6 +9,7 @@ export default function CameraLiveViewer({ slug, token }: { slug: string; token?
   const canvas = useRef<HTMLCanvasElement>(null);
   const [caption, setCaption] = useState<CameraCaption | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [directLan, setDirectLan] = useState(false);
   const [relayed, setRelayed] = useState(false);
   const [message, setMessage] = useState('A ligar à câmara…');
 
@@ -20,6 +21,8 @@ export default function CameraLiveViewer({ slug, token }: { slug: string; token?
     let session: string | null = null;
     let started = 0;
     let relay = false;
+    let lan = false;
+    let retryAt = 0;
     let sequence = 0;
     let shownCaption: string | null = null;
     let expires: number;
@@ -66,6 +69,11 @@ export default function CameraLiveViewer({ slug, token }: { slug: string; token?
     function useRelay() {
       if (!session || relay) return;
       closePeer();
+      if (lan) {
+        retryAt = Date.now() + 2500;
+        setMessage('Sem ligação direta. Confirma que os dois dispositivos estão na mesma rede e que o Wi-Fi permite comunicação entre eles.');
+        return;
+      }
       relay = true;
       setRelayed(true);
       setMessage('A receber imagem pelo servidor…');
@@ -85,6 +93,10 @@ export default function CameraLiveViewer({ slug, token }: { slug: string; token?
 
         if (state.session !== session) {
           session = state.session;
+          lan = state.lan === true;
+          setDirectLan(lan);
+          retryAt = 0;
+          setMessage('A ligar à câmara…');
           closePeer();
           relay = false;
           sequence = 0;
@@ -93,11 +105,12 @@ export default function CameraLiveViewer({ slug, token }: { slug: string; token?
           started = Date.now();
         }
 
-        if (session && !relay && !peer) {
+        if (session && !relay && !peer && Date.now() >= retryAt) {
           if (typeof RTCPeerConnection === 'undefined') {
             useRelay();
           } else {
-            const connection = new RTCPeerConnection(cameraRtcConfig);
+            started = Date.now();
+            const connection = new RTCPeerConnection(cameraRtcConfig(lan));
             peer = connection;
             connection.addTransceiver('video', { direction: 'recvonly' });
             connection.ontrack = event => {
@@ -148,7 +161,7 @@ export default function CameraLiveViewer({ slug, token }: { slug: string; token?
         data-playing={playing && !relayed} onPlaying={() => { if (!relayed) setPlaying(true); }} />
       <canvas ref={canvas} aria-label="Vídeo retransmitido em direto" data-playing={playing && relayed} />
       {!playing && <p className={styles.connecting} role="status">{message}</p>}
-      {playing && <span className={styles.liveBadge}>Em direto</span>}
+      {playing && <span className={styles.liveBadge}>{directLan ? 'Em direto · LAN' : relayed ? 'Em direto · servidor' : 'Em direto'}</span>}
       {caption && (
         <div className={styles.lowerThird} key={caption.id}>
           <strong>{caption.name}</strong>

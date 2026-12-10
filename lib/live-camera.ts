@@ -10,6 +10,7 @@ export type CameraState = {
   answer?: CameraDescription;
   viewers?: CameraSignal[];
   relay?: boolean;
+  lan?: boolean;
 };
 
 export class CameraRequestError extends Error {
@@ -34,7 +35,9 @@ export async function cameraRequest(
   return data;
 }
 
-export const cameraRtcConfig: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+export function cameraRtcConfig(lan: boolean): RTCConfiguration {
+  return { iceServers: lan ? [] : [{ urls: 'stun:stun.l.google.com:19302' }] };
+}
 
 export async function prepareCameraDescription(peer: RTCPeerConnection, type: CameraDescription['type']): Promise<CameraDescription> {
   await peer.setLocalDescription(await (type === 'offer' ? peer.createOffer() : peer.createAnswer()));

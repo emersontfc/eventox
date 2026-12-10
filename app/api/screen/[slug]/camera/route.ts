@@ -86,7 +86,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
     const eventId = await cameraOperator(slug);
     if (!eventId) return reply({ error: 'Acesso reservado ao operador audiovisual.' }, 403);
-    if (body.action === 'start') return reply(startCamera(eventId));
+    if (body.action === 'start') return reply(startCamera(eventId, body.lan !== false));
     if (!validId(body.session)) return reply({ error: 'A transmissão é inválida.' }, 400);
     if (body.action === 'poll') return reply(pollCamera(eventId, body.session));
     if (body.action === 'stop') {

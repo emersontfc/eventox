@@ -14,6 +14,7 @@ export default function CameraStudioPanel({ slug, captionTable }: { slug: string
   const alive = useRef(true);
   const [preview, setPreview] = useState<MediaStream | null>(null);
   const [session, setSession] = useState<string | null>(null);
+  const [lan, setLan] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -97,7 +98,7 @@ export default function CameraStudioPanel({ slug, captionTable }: { slug: string
     }
 
     async function answer(signal: CameraSignal) {
-      const peer = new RTCPeerConnection(cameraRtcConfig);
+      const peer = new RTCPeerConnection(cameraRtcConfig(lan));
       peers.get(signal.viewer)?.peer.close();
       peers.set(signal.viewer, { version: signal.version, peer });
 
@@ -131,7 +132,7 @@ export default function CameraStudioPanel({ slug, captionTable }: { slug: string
         const state = await cameraRequest(slug, { action: 'poll', session }, { signal: controller.signal });
         if (controller.signal.aborted) return;
         failures = 0;
-        setRelay(state.relay === true);
+        setRelay(!lan && state.relay === true);
         const viewers = state.viewers ?? [];
         for (const [id, entry] of peers) {
           if (!viewers.some(viewer => viewer.viewer === id)) {
@@ -161,7 +162,7 @@ export default function CameraStudioPanel({ slug, captionTable }: { slug: string
       setRelay(false);
       for (const { peer } of peers.values()) peer.close();
     };
-  }, [session, preview, slug]);
+  }, [session, preview, slug, lan]);
 
   async function openCamera() {
     setError('');
@@ -194,7 +195,7 @@ export default function CameraStudioPanel({ slug, captionTable }: { slug: string
     setNotice('');
     setBusy(true);
     try {
-      const state = await cameraRequest(slug, { action: 'start' });
+      const state = await cameraRequest(slug, { action: 'start', lan });
       if (!alive.current) {
         if (state.session) void cameraRequest(slug, { action: 'stop', session: state.session }, { keepalive: true }).catch(() => {});
         return;
@@ -249,7 +250,14 @@ export default function CameraStudioPanel({ slug, captionTable }: { slug: string
       <div className={styles.heading}><Video size={22} aria-hidden="true" /><h2>Câmara Live</h2>
         {session && <span role="status">Câmara no ar</span>}
       </div>
-      <p>Usa a câmara deste dispositivo e abre o link do projetor para receber o vídeo.</p>
+      <p>Liga este dispositivo e o computador do projetor à mesma rede para usar o modo LAN.</p>
+      <label>
+        Ligação
+        <select value={lan ? 'lan' : 'internet'} disabled={busy || !!session} onChange={event => setLan(event.target.value === 'lan')}>
+          <option value="lan">LAN · vídeo direto</option>
+          <option value="internet">Internet · pode usar o servidor</option>
+        </select>
+      </label>
       {error && <p role="alert" className={styles.error}>{error}</p>}
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
       <div className={styles.workspace}>
