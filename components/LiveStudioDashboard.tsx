@@ -9,6 +9,7 @@ import {
   ChevronLeft, Award, ThumbsUp, ArrowRight, Music, AlertCircle, Copy, Film, Video, Undo2
 } from 'lucide-react';
 import QRCode from 'qrcode';
+import LocalVideoStudio from './LocalVideoStudio';
 import ProjectionQueue from './ProjectionQueue';
 import LiveProgramControl from './LiveProgramControl';
 import CameraStudioPanel from './CameraStudioPanel';
@@ -85,6 +86,7 @@ const sceneLibrary = [
 ];
 
 function sceneTitle(id: string) {
+  if (id === 'local_video') return 'Vídeo local';
   if (id === liveCameraScene) return 'Câmara Live';
   if (id === tableSpotlightScene) return 'Mesa no Ar';
   if (id === 'slides') return 'Slides';
@@ -124,7 +126,7 @@ function StudioMonitor({ slug, title, sceneId }: { slug: string; title: string; 
 
 export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [cameraTable, setCameraTable] = useState<{ name: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<'monitor' | 'custom-scenes' | 'projection' | 'program' | 'polls' | 'slides' | 'camera' | 'tables-live' | 'games' | 'interactions' | 'messages'>('monitor');
+  const [activeTab, setActiveTab] = useState<'monitor' | 'custom-scenes' | 'projection' | 'local-video' | 'program' | 'polls' | 'slides' | 'camera' | 'tables-live' | 'games' | 'interactions' | 'messages'>('monitor');
   const [wordEntries, setWordEntries] = useState<WordCloudEntry[] | null>(null);
   const [wordCloudError, setWordCloudError] = useState('');
   const [moderatingWord, setModeratingWord] = useState<number | null>(null);
@@ -636,6 +638,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     : null;
   const projectorOnline = reportAge !== null && reportAge < PROJECTOR_TIMEOUT_MS;
   const frame = lastReport?.frame;
+  const localVideoOnAir = projectorOnline && !screenData?.settings?.emergencyMode && frame?.sceneId === 'local_video';
   const expectedFrame = screenData?.settings ? projectorFrame(screenData.settings, screenData.projection) : null;
   const frameMatches = Boolean(expectedFrame && frame &&
     expectedFrame.emergency === frame.emergency &&
@@ -727,7 +730,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         <span className="studio-sync" data-connected={syncMode === 'live'} aria-live="polite">
           {loading ? 'A ligar…' : !screenData ? 'Ecrã indisponível' : syncMode === 'live' ? 'Ligação em direto' : 'Atualização periódica'}
         </span>
-        {screenData && <span>No ar <strong>{screenData.projection ? 'Projeção' : currentSceneName}</strong></span>}
+        {screenData && <span>No ar <strong>{localVideoOnAir ? 'Vídeo local' : screenData.projection ? 'Projeção' : currentSceneName}</strong></span>}
         {screenData && <span>{manualScene || !rotationEnabled ? 'Avanço manual' : 'Rotação automática ativa'}</span>}
         {isEmergency && <strong className="studio-alert-state">Alerta ativo</strong>}
       </div>
@@ -739,7 +742,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         </strong>
         {reportedScene && <span>Última cena confirmada <strong>{reportedScene}</strong></span>}
         {reportAge !== null && <span>Último sinal há {Math.floor(reportAge / 1000)} s</span>}
-        {projectorOnline && expectedFrame && !frameMatches && <span>A aguardar confirmação da cena atual</span>}
+        {projectorOnline && expectedFrame && !frameMatches && !localVideoOnAir && <span>A aguardar confirmação da cena atual</span>}
       </div>
       {error && (
         <div role="alert" className="studio-error">
@@ -760,10 +763,11 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 </h3>
               </div>
               <span className="text-xs font-bold text-amber-300">
-                {screenData?.projection ? 'Projeção Especial' : currentSceneName}
+                {localVideoOnAir ? 'Vídeo local no projetor' : screenData?.projection ? 'Projeção Especial' : currentSceneName}
               </span>
             </div>
 
+            {localVideoOnAir && <p className="text-xs text-slate-300">O monitor abaixo mostra a cena online.</p>}
             {/* Video mirror frame */}
             <div className="relative rounded-2xl overflow-hidden border-2 border-rose-500/40 shadow-2xl bg-black">
               <StudioMonitor slug={slug} title="Ecrã no ar" />
@@ -951,6 +955,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           { id: 'monitor', label: 'Avisos & Som', icon: Monitor },
           { id: 'custom-scenes', label: 'Cenas Criativas', icon: Sparkles },
           { id: 'projection', label: 'Projeção', icon: Eye },
+          { id: 'local-video', label: 'Vídeo local', icon: Film },
           { id: 'program', label: 'Roteiro de palco', icon: CalendarDays },
           { id: 'slides', label: 'Slides', icon: Film },
           { id: 'camera', label: 'Câmara Live', icon: Video },
@@ -1055,6 +1060,9 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         />
       )}
       {activeTab === 'projection' && <ProjectionQueue slug={slug} />}
+      <div hidden={activeTab !== 'local-video'}>
+        <LocalVideoStudio key={slug} slug={slug} projectorPath={projectorPath} emergency={isEmergency} />
+      </div>
       {activeTab === 'program' && <LiveProgramControl slug={slug} />}
       <div hidden={activeTab !== 'camera'}><CameraStudioPanel slug={slug} captionTable={cameraTable} /></div>
       {activeTab === 'tables-live' && (

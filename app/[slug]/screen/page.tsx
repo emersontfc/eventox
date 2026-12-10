@@ -1,4 +1,5 @@
 'use client';
+import { useLocalProjectorVideo } from '@/hooks/use-local-projector-video';
 import type { ProgramItem } from '../../../lib/event-program';
 import type { ActiveProjection } from '@/lib/projection';
 import type { PublicLiveProgram } from '@/lib/live-program';
@@ -161,6 +162,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [contentPage, setContentPage] = useState(0);
   const [previewMode, setPreviewMode] = useState(false);
   const [previewScene, setPreviewScene] = useState<string | null>(null);
+  const [localVideoSession, setLocalVideoSession] = useState('');
   const [projectorToken, setProjectorToken] = useState('');
   const [welcomeOverlayGuest, setWelcomeOverlayGuest] = useState<ScreenData['recentArrivals'][number] | null>(null);
   const knownArrivalIdsRef = useRef<Set<number> | null>(null);
@@ -176,7 +178,10 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     }
 
     const readProjectorLink = () => {
-      setProjectorToken(new URLSearchParams(window.location.hash.slice(1)).get('projector') ?? '');
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      setProjectorToken(fragment.get('projector') ?? '');
+      const local = fragment.get('video-local') ?? '';
+      setLocalVideoSession(/^[0-9a-f-]{36}$/i.test(local) ? local : '');
     };
     readProjectorLink();
     window.addEventListener('hashchange', readProjectorLink);
@@ -287,6 +292,8 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const liveScene = screenData?.settings.activeSceneId;
   const projectionVisible = !!screenData?.projection;
   const emergency = !!screenData?.settings.emergencyMode;
+  const localVideo = useLocalProjectorVideo(slug, screenData ? localVideoSession : '', emergency);
+  const localOnAir = localVideo.playing && !emergency;
   const spotlightId = screenData?.tableSpotlight?.id;
   useEffect(() => {
     if (!liveScene || !cutAt || previewMode) return;
@@ -297,13 +304,13 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     if (liveScene === tableSpotlightScene) {
       if (!spotlightId || previousSpotlight.current === spotlightId) return;
       previousSpotlight.current = spotlightId;
-      if (previous && audioEnabled && !emergency) playChime('spotlight');
+      if (previous && audioEnabled && !emergency && !localOnAir) playChime('spotlight');
       return;
     }
-    if (!previous || previous === cue || !audioEnabled || emergency) return;
+    if (!previous || previous === cue || !audioEnabled || emergency || localOnAir) return;
     const scene = getGalaScene(liveScene);
     if (scene) playChime(scene.sound);
-  }, [audioEnabled, cutAt, emergency, liveScene, playChime, previewMode, projectionVisible, spotlightId]);
+  }, [audioEnabled, cutAt, emergency, liveScene, localOnAir, playChime, previewMode, projectionVisible, spotlightId]);
 
   useEffect(() => {
     if (!slug || activeScene !== 'wordcloud') return;
@@ -453,7 +460,9 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   }, [projectionExpiry, projectionId, projectionServerTime]);
 
   const renderedFrame = screenData && projectorToken
-    ? JSON.stringify(projectorFrame(screenData.settings, screenData.projection))
+    ? JSON.stringify(localOnAir && localVideo.clip
+      ? { sceneId: 'local_video', sceneStartedAt: localVideo.clip.startedAt, projectionId: null, emergency: false }
+      : projectorFrame(screenData.settings, screenData.projection))
     : null;
 
   useEffect(() => {
@@ -568,14 +577,14 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       const remaining = Math.max(0, timeLimit - elapsed);
       setQuestionSecondsRemaining(remaining);
       if (remaining <= 3 && remaining > 0) {
-        if (audioEnabled) playChime('tick');
+        if (audioEnabled && !localOnAir) playChime('tick');
       }
     };
 
     updateTimer();
     const timerInterval = setInterval(updateTimer, 500);
     return () => clearInterval(timerInterval);
-  }, [screenData?.activeGameSession, audioEnabled, playChime]);
+  }, [screenData?.activeGameSession, audioEnabled, localOnAir, playChime]);
 
   // Fullscreen toggle
   const toggleFullscreen = async () => {
@@ -1310,6 +1319,23 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           </aside>
         )}
       </div>
+      {localVideo.clip && !emergency && (
+        <div className="absolute inset-0 z-[60]" style={{ pointerEvents: localVideo.blocked ? 'auto' : 'none' }}>
+          <video key={localVideo.clip.id} ref={localVideo.video} src={localVideo.clip.url} playsInline
+            aria-label="Vídeo local no projetor"
+            className="absolute inset-0 h-full w-full bg-black object-contain"
+            style={{ visibility: localOnAir ? 'visible' : 'hidden' }}
+            onPlaying={localVideo.onPlaying}
+            onEnded={() => localVideo.finish('ended')}
+            onError={() => localVideo.finish('error', 'O navegador não conseguiu ler o vídeo. Tenta MP4 (H.264/AAC) ou WebM.')} />
+          {localVideo.blocked && (
+            <div className="absolute inset-0 grid place-items-center bg-black/50">
+              <button className="rounded-xl bg-white px-6 py-4 font-bold text-slate-900" type="button"
+                onClick={() => void localVideo.play()}>Reproduzir com som</button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

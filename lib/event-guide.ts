@@ -186,6 +186,11 @@ export const staffGuide: GuideChapter[] = [
         ],
       },
       {
+        title: 'Mostra um vídeo guardado no computador',
+        description: 'Em Estúdio Live → Vídeo local, abre o ecrã no computador ligado ao projetor, move a janela para o projetor e carrega em F. Escolhe o ficheiro e usa Enviar vídeo para o ar. Se o navegador pedir, carrega em Reproduzir com som na janela do projetor.',
+        steps: ['O vídeo é reproduzido no navegador, sem upload. Quando termina, o ecrã regressa à cena online. Também podes usar Parar e voltar à cena.'],
+      },
+      {
         title: 'Projeta a sequência do formando',
         description: 'Em Slides, adiciona as fotografias, escolhe molduras individuais ou com várias imagens e aplica transições. Podes preparar a sequência só com fotos. Guarda o rascunho, verifica a prévia e escolhe Enviar sequência para o ar.',
       },
