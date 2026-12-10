@@ -17,12 +17,17 @@ const eventClock = new Intl.DateTimeFormat('pt-PT', {
   timeZone: INVITE_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
-export default function LiveProgramControl({ slug }: { slug: string }) {
+export default function LiveProgramControl({ slug, rehearsing, onRehearse }: {
+  slug: string;
+  rehearsing: boolean;
+  onRehearse: (time: string) => void;
+}) {
   const endpoint = `/api/events/${encodeURIComponent(slug)}/live-program`;
   const [state, setState] = useState<LiveProgramPanelState | null>(null);
   const [preparedKey, setPreparedKey] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [notice, setNotice] = useState('');
+  const [rehearsalTime, setRehearsalTime] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [clock, setClock] = useState<number | null>(null);
@@ -148,6 +153,26 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
             <p>Publica os momentos na secção Programa para os acompanhar durante a gala.</p>
           ) : (
             <>
+              {state.canProject && (
+                <section className={styles.prepared} aria-label="Ensaio do roteiro">
+                  <div>
+                    <h3>Ensaio do roteiro</h3>
+                    <p>Escolhe a hora inicial. No projetor, cada minuto do roteiro passa em 5 segundos.</p>
+                  </div>
+                  <div className={styles.actions}>
+                    {rehearsing ? (
+                      <button type="button" className={styles.secondary} onClick={() => onRehearse('')}>Terminar ensaio</button>
+                    ) : (
+                      <>
+                        <input aria-label="Hora inicial do ensaio" type="time" className={styles.secondary}
+                          value={rehearsalTime ?? state.program[0].time} onChange={event => setRehearsalTime(event.target.value)} />
+                        <button type="button" className={styles.secondary} disabled={rehearsalTime === ''}
+                          onClick={() => onRehearse(rehearsalTime ?? state.program[0].time)}>Ensaiar no projetor</button>
+                      </>
+                    )}
+                  </div>
+                </section>
+              )}
               {prepared && (
                 <section className={styles.prepared} aria-label="Momento preparado">
                   <div>

@@ -107,6 +107,11 @@ function hasCompleteSlides(draft: SlideDraft) {
   return draft.slides.length > 0 && draft.slides.every(slide => slide.title || slide.caption || slide.photos.length);
 }
 
+export function readRundownSlideSequence(db: Db, eventId: number) {
+  const draft = readDraft(db, eventId);
+  return hasCompleteSlides(draft) ? draft.slides : null;
+}
+
 export function rundownSlides(db: Db, eventId: number) {
   const draft = readDraft(db, eventId);
   return { count: draft.slides.length, ready: hasCompleteSlides(draft), first: draft.slides[0] ?? null };

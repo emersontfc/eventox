@@ -25,6 +25,7 @@ import { projectorFrame, PROJECTOR_TIMEOUT_MS, type ProjectorReport } from '@/li
 import { wordCloudJoinPath } from '@/lib/word-cloud';
 import { galaScenes } from '@/lib/gala-scenes';
 import { invitationStart, INVITE_TIME_ZONE } from '@/lib/guest-invitation';
+import { openEventProjector } from '@/lib/projector-window';
 import { studioScenes } from '@/lib/studio-scenes';
 
 type WordCloudEntry = { id: number; content: string; votes: number; status: string };
@@ -128,6 +129,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   // Staging
   const [stagedSceneId, setStagedSceneId] = useState('');
   const [rotationBusy, setRotationBusy] = useState(false);
+  const [rehearsing, setRehearsing] = useState(false);
   const [sceneBusy, setSceneBusy] = useState(false);
   const [syncInterrupted, setSyncInterrupted] = useState(false);
   const [syncMode, setSyncMode] = useState<'connecting' | 'live' | 'polling'>('connecting');
@@ -363,6 +365,16 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       setRotationBusy(false);
     }
   };
+
+  function setProjectorRehearsal(time: string) {
+    const params = new URLSearchParams(projectorPath?.split('#')[1]);
+    params.set('ensaio', time);
+    if (!openEventProjector(slug, params)) {
+      setError('O navegador bloqueou a janela do projetor.');
+      return;
+    }
+    setRehearsing(Boolean(time));
+  }
 
   const handleNextScene = async () => {
     try {
@@ -801,7 +813,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               </div>
 
               {rotationConfigured && (
-                <p className="text-xs text-neutral-400">As trocas seguem os horários publicados no Roteiro de palco.</p>
+                <p className="text-xs text-neutral-400">No dia do evento, as trocas seguem o Roteiro de palco. Para testar antes, usa o ensaio.</p>
               )}
             </div>
           </div>
@@ -1046,7 +1058,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       <div hidden={activeTab !== 'local-video'}>
         <LocalVideoStudio key={slug} ref={localVideoStudio} slug={slug} projectorPath={projectorPath} emergency={isEmergency} />
       </div>
-      {activeTab === 'program' && <LiveProgramControl slug={slug} />}
+      {activeTab === 'program' && <LiveProgramControl slug={slug} rehearsing={rehearsing} onRehearse={setProjectorRehearsal} />}
       <div hidden={activeTab !== 'camera'}><CameraStudioPanel slug={slug} captionTable={cameraTable} /></div>
       {activeTab === 'tables-live' && (
         <TableSpotlightPanel slug={slug} live={screenData?.tableSpotlight ?? null} emergency={isEmergency}

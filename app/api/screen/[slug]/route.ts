@@ -11,7 +11,8 @@ import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/a
 import { publishScreenScene, readPreviousScene, restorePreviousScene } from '@/lib/screen-scene-server';
 import { readActiveProjection } from '@/lib/projection-server';
 import { getScreenLivePoll } from '@/lib/live-voting-server';
-import { advanceScheduledRundown, readGuestProgram } from '@/lib/live-program-server';
+import { advanceScheduledRundown, readGuestProgram, readProjectorRundown } from '@/lib/live-program-server';
+import { verifyIssuedProjector } from '@/lib/projector-token';
 import { hasPermission } from '@/lib/permissions';
 import { recoverCameraScene } from '@/lib/live-camera-server';
 import { readLiveSlides } from '@/lib/studio-slides-server';
@@ -67,7 +68,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .where(and(eq(screenScenes.eventId, event.id), eq(screenScenes.isActive, true)))
       .orderBy(asc(screenScenes.position), asc(screenScenes.id));
 
-    if (!previewOnly) settings = advanceScheduledRundown(db, event, recoverCameraScene(settings));
+    if (!previewOnly && query.get('rehearsal') !== '1') settings = advanceScheduledRundown(db, event, recoverCameraScene(settings));
 
     // 3. Active / Recent broadcast message
     const [activeMessage] = await db
@@ -256,7 +257,12 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .map((i: any) => ({ id: i.id, question: i.content, sender: i.senderName, votes: i.votes || 0 }));
 
     const timestamp = Date.now();
-    const previewAccess = previewOnly || query.get('studio') === '1' ? await getEventMembershipContext(event.slug) : null;
+    const wantsRundown = !previewOnly && query.get('rundown') === '1';
+    const authorization = request.headers.get('authorization');
+    const isProjector = wantsRundown && authorization?.startsWith('Bearer ') &&
+      verifyIssuedProjector(event.slug, authorization.slice(7)) === event.id;
+    const previewAccess = previewOnly || query.get('studio') === '1' || (wantsRundown && !isProjector)
+      ? await getEventMembershipContext(event.slug) : null;
     const canPreviewProgram = Boolean(previewAccess && !previewAccess.authenticatedByPasscode &&
       hasPermission(previewAccess.role, previewAccess.permissions, 'screen:control'));
     const guestProgram = readGuestProgram(event, previewOnly && canPreviewProgram);
@@ -265,6 +271,8 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     const previous = studioAccess && query.get('studio') === '1' ? readPreviousScene(db, event.id) : null;
     return NextResponse.json({
       ...guestProgram,
+      ...(wantsRundown && (isProjector || (studioAccess && !previewAccess?.authenticatedByPasscode))
+        ? { rundown: readProjectorRundown(db, event) } : {}),
       projection: readActiveProjection(event, timestamp),
       tableSpotlight: settings.activeSceneId === tableSpotlightScene ? readPublicTableSpotlight(event.id) : null,
       liveSlides: settings.activeSceneId === 'slides' ? readLiveSlides(event.id) : null,

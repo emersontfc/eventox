@@ -1,4 +1,8 @@
 'use client';
+import { useProjectorImages } from '@/hooks/use-projector-images';
+import { useProjectorRundown } from '@/hooks/use-projector-rundown';
+import type { ProjectorRundown } from '@/lib/projector-rundown';
+import { INVITE_TIME_ZONE } from '@/lib/guest-invitation';
 import { useLocalProjectorVideo } from '@/hooks/use-local-projector-video';
 import type { ProgramItem } from '../../../lib/event-program';
 import type { ActiveProjection } from '@/lib/projection';
@@ -7,7 +11,7 @@ import { pollOptionLetter, tableVotePath, type LivePoll } from '@/lib/live-votin
 import { projectorFrame, PROJECTOR_HEARTBEAT_MS } from '@/lib/projector-status';
 import ProjectionPreview from '@/components/ProjectionPreview';
 import { CinemaPlayback } from '@/components/CinemaSlide';
-import type { LiveSlides } from '@/lib/studio-slides';
+import { slidePhotoUrl, type LiveSlides } from '@/lib/studio-slides';
 import CameraLiveViewer from '@/components/CameraLiveViewer';
 import { liveCameraScene } from '@/lib/live-camera';
 import { tableSpotlightScene, type TableSpotlight } from '@/lib/table-spotlight';
@@ -34,8 +38,12 @@ import {
 import QRCode from 'qrcode';
 
 const WORDS_PER_PAGE = 6;
+const rehearsalClock = new Intl.DateTimeFormat('pt-PT', {
+  timeZone: INVITE_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
 
 interface ScreenData {
+  rundown?: ProjectorRundown | null;
   tableSpotlight?: TableSpotlight | null;
   liveSlides?: LiveSlides | null;
   customCountdown?: CustomCountdownConfig | null;
@@ -147,7 +155,7 @@ interface ScreenData {
 
 export default function EventScreenPage({ params }: { params: Promise<{ slug: string }> }) {
   const [slug, setSlug] = useState<string>('');
-  const [screenData, setScreenData] = useState<ScreenData | null>(null);
+  const [serverScreen, setScreenData] = useState<ScreenData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const screenRequest = useRef<AbortController | null>(null);
@@ -164,9 +172,51 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [previewScene, setPreviewScene] = useState<string | null>(null);
   const [localVideoSession, setLocalVideoSession] = useState('');
   const [projectorToken, setProjectorToken] = useState('');
+  const [rehearsal, setRehearsal] = useState('');
+  const [offline, setOffline] = useState(false);
   const [welcomeOverlayGuest, setWelcomeOverlayGuest] = useState<ScreenData['recentArrivals'][number] | null>(null);
   const knownArrivalIdsRef = useRef<Set<number> | null>(null);
   const welcomeTimerRef = useRef<number | null>(null);
+  const plan = serverScreen?.rundown;
+  const automatic = Boolean(serverScreen?.settings.autoRotate && !serverScreen.settings.holdScene && !serverScreen.settings.isPaused);
+  const local = useProjectorRundown({
+    plan, serverTime: serverScreen?.timestamp, offline: offline && !previewMode, automatic,
+    rehearsal, emergency: Boolean(serverScreen?.settings.emergencyMode),
+  });
+  const playback = local?.playback;
+  const visual = playback?.visual;
+  const screenData = serverScreen && local && (playback || rehearsal) ? {
+    ...serverScreen,
+    timestamp: rehearsal ? local.now : serverScreen.timestamp,
+    settings: {
+      ...serverScreen.settings,
+      activeSceneId: visual?.scene ?? (rehearsal ? 'welcome' : serverScreen.settings.activeSceneId),
+      sceneStartedAt: playback?.visualStartedAt != null
+        ? new Date(playback.visualStartedAt).toISOString() : serverScreen.settings.sceneStartedAt,
+    },
+    projection: visual || rehearsal ? null : serverScreen.projection,
+    customCountdown: visual ? visual.countdown ?? null : serverScreen.customCountdown,
+    customStage: visual ? visual.stage ?? null : serverScreen.customStage,
+    liveSlides: visual ? (visual.slides ? {
+      slides: visual.slides.items, auto: visual.slides.auto, index: 0,
+      startedAt: playback?.visualStartedAt ?? local.now, returnScene: 'welcome',
+    } : null) : serverScreen.liveSlides,
+    livePoll: visual || rehearsal ? null : serverScreen.livePoll,
+    program: plan?.slots.map(slot => slot.item) ?? serverScreen.program,
+    liveProgram: playback ? {
+      status: 'live' as const, current: playback.slot.item, next: playback.next,
+      startedAt: new Date(playback.startedAt).toISOString(),
+    } : null,
+  } : serverScreen;
+  const imageSources = plan?.slots.flatMap(({ visual }) => [
+    ...(visual?.stage?.imageUrl ? [visual.stage.imageUrl] : []),
+    ...(visual?.slides?.items.flatMap(slide => slide.photos.map(id => slidePhotoUrl(slug, id))) ?? []),
+  ]) ?? [];
+  if (plan?.slots.some(({ visual }) => visual?.scene === 'gallery_mural')) {
+    imageSources.push(...(serverScreen?.photos ?? []).filter(photo => photo.mime.startsWith('image/'))
+      .map(photo => `/api/gallery/media/${photo.id}`));
+  }
+  const cachedImages = useProjectorImages(imageSources);
   const activeScene = previewScene ?? screenData?.settings.activeSceneId;
 
   useEffect(() => {
@@ -180,6 +230,8 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     const readProjectorLink = () => {
       const fragment = new URLSearchParams(window.location.hash.slice(1));
       setProjectorToken(fragment.get('projector') ?? '');
+      const time = fragment.get('ensaio') ?? '';
+      setRehearsal(/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '');
       const local = fragment.get('video-local') ?? '';
       setLocalVideoSession(/^[0-9a-f-]{36}$/i.test(local) ? local : '');
     };
@@ -338,8 +390,11 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     const controller = new AbortController();
     screenRequest.current = controller;
     try {
-      const res = await fetch(`/api/screen/${encodeURIComponent(currentSlug)}${stagedScene ? '?preview=1&scene=' + encodeURIComponent(stagedScene) : ''}`, {
-        cache: 'no-store', signal: controller.signal,
+      const query = stagedScene ? new URLSearchParams({ preview: '1', scene: stagedScene }) : new URLSearchParams({ rundown: '1' });
+      if (rehearsal) query.set('rehearsal', '1');
+      const res = await fetch(`/api/screen/${encodeURIComponent(currentSlug)}?${query}`, {
+        cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3500)]),
+        headers: projectorToken ? { Authorization: `Bearer ${projectorToken}` } : undefined,
       });
       if (!res.ok) throw new Error('Falha ao carregar ecrã');
       const data: ScreenData = await res.json();
@@ -363,9 +418,11 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       }
 
       setScreenData(data);
+      setOffline(false);
       setError(null);
     } catch {
       if (controller.signal.aborted) return;
+      setOffline(true);
       setError('A carregar transmissão do evento…');
     } finally {
       if (screenRequest.current === controller) {
@@ -373,7 +430,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
         setLoading(false);
       }
     }
-  }, []);
+  }, [projectorToken, rehearsal]);
 
   useEffect(() => {
     if (!slug) return;
@@ -384,7 +441,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     const startPolling = () => {
       if (pollInterval !== undefined) return;
       refresh();
-      pollInterval = window.setInterval(refresh, 3000);
+      pollInterval = window.setInterval(refresh, 4500);
     };
     const stopPolling = () => {
       if (pollInterval !== undefined) window.clearInterval(pollInterval);
@@ -394,22 +451,27 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       if (document.visibilityState === 'visible') refresh();
     };
 
-    if (previewScene) {
+    const onOffline = () => setOffline(true);
+    window.addEventListener('offline', onOffline);
+    if (!navigator.onLine) onOffline();
+
+    if (previewScene || rehearsal) {
       startPolling();
       window.addEventListener('online', refresh);
       return () => {
         stopPolling();
         window.removeEventListener('online', refresh);
+        window.removeEventListener('offline', onOffline);
         screenRequest.current?.abort();
       };
     }
 
-    if (localVideoSession) startPolling();
+    if (localVideoSession || projectorToken) startPolling();
     else refresh();
     try {
       eventSource = new EventSource(`/api/screen/${encodeURIComponent(slug)}/stream`);
       eventSource.onopen = () => {
-        if (!localVideoSession) stopPolling();
+        if (!localVideoSession && !projectorToken) stopPolling();
         refresh();
       };
       eventSource.addEventListener('update', refresh);
@@ -425,11 +487,12 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       eventSource?.close();
       stopPolling();
       window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisibility);
       screenRequest.current?.abort();
       screenRequest.current = null;
     };
-  }, [slug, fetchScreenData, previewScene, localVideoSession]);
+  }, [slug, fetchScreenData, previewScene, localVideoSession, projectorToken, rehearsal]);
 
   const projectionExpiry = screenData?.projection?.expiresAt ?? 0;
   const projectionId = screenData?.projection?.id;
@@ -443,7 +506,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     return () => window.clearTimeout(timeout);
   }, [projectionExpiry, projectionId, projectionServerTime]);
 
-  const renderedFrame = screenData && projectorToken
+  const renderedFrame = screenData && projectorToken && !rehearsal
     ? JSON.stringify(localOnAir && localVideo.clip
       ? { sceneId: 'local_video', sceneStartedAt: localVideo.clip.startedAt, projectionId: null, emergency: false }
       : projectorFrame(screenData.settings, screenData.projection))
@@ -678,6 +741,11 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       onMouseMove={handleMouseMove}
       className={`event-stage relative h-screen w-screen overflow-hidden bg-black flex items-center justify-center select-none font-sans ${previewMode ? 'event-stage-preview' : ''}`}
     >
+      {rehearsal && (
+        <p className="pointer-events-none absolute left-4 top-4 z-50 rounded-lg bg-black/85 px-3 py-2 text-sm font-semibold text-amber-200">
+          {local ? `Ensaio · ${rehearsalClock.format(local.now)}` : 'Ensaio · roteiro indisponível'}
+        </p>
+      )}
       {/* OBS Studio Clean Feed Canvas (Full bleed, adapts to all screen dimensions) */}
       <div
         className={`${sceneStyles.palette} event-stage-canvas relative w-full h-full min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 md:p-12 overflow-hidden bg-gradient-to-br ${themeClass}`}
@@ -702,7 +770,10 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
         {currentSceneType === customStageScene && screenData?.customStage && (
           <div className="absolute inset-0">
-            <CustomStageCanvas key={settings.sceneStartedAt} config={screenData.customStage} />
+            <CustomStageCanvas key={settings.sceneStartedAt} config={{
+              ...screenData.customStage,
+              imageUrl: cachedImages[screenData.customStage.imageUrl] ?? screenData.customStage.imageUrl,
+            }} />
           </div>
         )}
 
@@ -712,7 +783,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
 
         {currentSceneType === 'slides' && screenData?.liveSlides && (
           <div className="absolute inset-0">
-            <CinemaPlayback slug={slug} show={screenData.liveSlides} timestamp={screenData.timestamp} />
+            <CinemaPlayback slug={slug} show={screenData.liveSlides} timestamp={local?.now ?? screenData.timestamp} images={cachedImages} />
           </div>
         )}
 
@@ -1238,7 +1309,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
                 galleryItem.mime.startsWith('video/') ? (
                   <video key={galleryItem.id} src={`/api/gallery/media/${galleryItem.id}`} muted autoPlay loop playsInline />
                 ) : (
-                  <img key={galleryItem.id} src={`/api/gallery/media/${galleryItem.id}`} alt={`Fotografia de ${galleryItem.uploader || 'convidado'}`} />
+                  <img key={galleryItem.id} src={cachedImages[`/api/gallery/media/${galleryItem.id}`] ?? `/api/gallery/media/${galleryItem.id}`} alt={`Fotografia de ${galleryItem.uploader || 'convidado'}`} />
                 )
               ) : <p>As fotos aprovadas aparecem aqui.</p>}
             </div>

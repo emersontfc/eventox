@@ -1,6 +1,6 @@
 import 'server-only';
-import { customStageScene, type CustomStageDraft } from './studio-custom-scenes';
-import { readStageLibrary } from './studio-custom-scenes-server';
+import { customCountdownScene, customStageScene, type CustomStageDraft } from './studio-custom-scenes';
+import { readCountdownFrame, readStageFrame, readStageLibrary } from './studio-custom-scenes-server';
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../db';
@@ -9,9 +9,10 @@ import type { ProgramItem } from './event-program';
 import { hasEventStarted, invitationDates } from './guest-invitation';
 import { readPublishedTimeline } from './event-program-server';
 import { PollError, rundownPolls, takeRundownPoll } from './live-voting-server';
-import { launchStudioSlides, rundownSlides, SlideError } from './studio-slides-server';
+import { launchStudioSlides, readRundownSlideSequence, rundownSlides, SlideError } from './studio-slides-server';
 import { publishScreenScene } from './screen-scene-server';
 import { rundownMomentKeys, type RundownCue } from './studio-rundown';
+import { scheduleMinute, type ProjectorRundown, type RundownVisual } from './projector-rundown';
 import type { GuestProgram, LiveProgramPanelState, OperatorLiveProgram, PublicLiveProgram } from './live-program';
 
 type StoredProgram =
@@ -142,6 +143,39 @@ function sendCue(db: Db, eventId: number, cue: RundownCue, now: number, stages: 
   return true;
 }
 
+export function readProjectorRundown(db: Db, event: RundownEvent & { eventDate: string }): ProjectorRundown | null {
+  const dayStart = Date.parse(invitationDates(event.eventDate).opensAt ?? '');
+  if (!Number.isFinite(dayStart)) return null;
+  const items = readPublishedTimeline(event.id, event.slug, db);
+  const bindings = readBindings(db, event.id);
+  const state = readStoredProgram(db, event.id);
+  const stages = readStageLibrary(event.id, db);
+  const slides = readRundownSlideSequence(db, event.id);
+  const stageFrame = readStageFrame(event.id, db).config;
+  const countdown = readCountdownFrame(event.id, db);
+
+  function visualFor(cue: RundownCue | undefined): RundownVisual | null {
+    if (cue?.kind === 'scene') {
+      if (cue.scene === customCountdownScene) return { scene: cue.scene, countdown };
+      if (cue.scene === customStageScene) return { scene: cue.scene, stage: stageFrame };
+      return { scene: cue.scene };
+    }
+    if (cue?.kind === 'custom') {
+      const stage = stages.find(item => item.id === cue.id);
+      return stage ? { scene: customStageScene, stage: stage.config } : null;
+    }
+    if (cue?.kind === 'slides' && slides) return { scene: 'slides', slides: { items: slides, auto: cue.auto } };
+    return null;
+  }
+
+  return {
+    dayStart,
+    currentIndex: state.status === 'live' ? findCurrentIndex(state, items) : null,
+    complete: state.status === 'complete',
+    slots: rundownMomentKeys(items).map((key, index) => ({ item: items[index], visual: visualFor(bindings[key]) })),
+  };
+}
+
 function isRundownRunning(screen: ScreenState) {
   return screen.autoRotate && !screen.isPaused && !screen.holdScene && !screen.emergencyMode;
 }
@@ -153,12 +187,11 @@ export function advanceScheduledRundown(db: Db, event: RundownEvent, screen: Scr
   const dayStart = Date.parse(invitationDates(date?.eventDate ?? '', now).opensAt ?? '');
   const minute = Math.floor((now - dayStart) / 60_000);
   if (!Number.isFinite(minute) || minute < 0 || minute >= 24 * 60) return screen;
-  const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 
   function dueMoment(items: ProgramItem[], state: StoredProgram) {
     if (state.status === 'complete') return -1;
     const index = items.reduce((latest, item, i) =>
-      item.time <= time ? i : latest, -1);
+      scheduleMinute(item.time) <= minute ? i : latest, -1);
     if (index < 0 || state.status !== 'live') return index;
     const current = findCurrentIndex(state, items);
     return current === index || state.moment.time > items[index].time ||

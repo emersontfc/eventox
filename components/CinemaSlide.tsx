@@ -5,7 +5,7 @@ import { liveSlideIndex, slidePhotoUrl, slideTransitions, type LiveSlides, type 
 import styles from './cinema-slide.module.css';
 import motion from './cinema-transitions.module.css';
 
-export function CinemaSlide({ slug, slide, still = false }: { slug: string; slide: StudioSlide; still?: boolean }) {
+export function CinemaSlide({ slug, slide, still = false, images }: { slug: string; slide: StudioSlide; still?: boolean; images?: Record<string, string> }) {
   const hasCopy = !!(slide.title || slide.caption);
   return (
     <article className={still ? styles.slide : `${styles.slide} ${motion.enter}`}
@@ -18,7 +18,7 @@ export function CinemaSlide({ slug, slide, still = false }: { slug: string; slid
           <div className={styles.frames} data-count={slide.photos.length}>
             {slide.photos.map((id, index) => (
               <figure key={id} className={styles.frame}>
-                <img src={slidePhotoUrl(slug, id)} alt={`Fotografia ${index + 1}`} draggable={false} />
+                <img src={images?.[slidePhotoUrl(slug, id)] ?? slidePhotoUrl(slug, id)} alt={`Fotografia ${index + 1}`} draggable={false} />
               </figure>
             ))}
           </div>
@@ -34,7 +34,7 @@ export function CinemaSlide({ slug, slide, still = false }: { slug: string; slid
   );
 }
 
-export function CinemaPlayback({ slug, show, timestamp }: { slug: string; show: LiveSlides; timestamp: number }) {
+export function CinemaPlayback({ slug, show, timestamp, images }: { slug: string; show: LiveSlides; timestamp: number; images?: Record<string, string> }) {
   const [clock, setClock] = useState(timestamp);
   useEffect(() => {
     const origin = performance.now();
@@ -67,12 +67,12 @@ export function CinemaPlayback({ slug, show, timestamp }: { slug: string; show: 
     <div className={styles.canvas}>
       {outgoing && (
         <div key={`out:${key}`} className={styles.outgoing} aria-hidden="true">
-          <CinemaSlide slug={slug} slide={outgoing} still />
+          <CinemaSlide slug={slug} slide={outgoing} images={images} still />
         </div>
       )}
-      <CinemaSlide key={key} slug={slug} slide={slide} />
+      <CinemaSlide key={key} slug={slug} slide={slide} images={images} />
       {show.slides[index + 1]?.photos.map(id => (
-        <link key={id} rel="preload" as="image" href={slidePhotoUrl(slug, id)} />
+        <link key={id} rel="preload" as="image" href={images?.[slidePhotoUrl(slug, id)] ?? slidePhotoUrl(slug, id)} />
       ))}
     </div>
   );
