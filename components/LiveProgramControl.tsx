@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import type { LiveProgramPanelState } from '../lib/live-program';
-import { cueLabel, cueValue, rundownMomentKeys, rundownScenes } from '@/lib/studio-rundown';
+import { cueLabel, cueValue, rundownMomentKeys } from '@/lib/studio-rundown';
+import { galaScenes } from '@/lib/gala-scenes';
+import { standardStudioScenes } from '@/lib/studio-scenes';
 import ScaledStagePreview from './ScaledStagePreview';
 import { CustomStageCanvas } from './CustomScenesRenderer';
 import { CinemaSlide } from './CinemaSlide';
@@ -192,8 +194,11 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
                             <select aria-label={`Ação no ecrã para ${item.title}`} value={cueValue(cue)}
                               disabled={busy} onChange={event => void apply('bind', index, event.target.value)}>
                               <option value="">Só atualizar o programa</option>
-                              <optgroup label="Cenas">
-                                {rundownScenes.map(scene => <option key={scene.id} value={`scene:${scene.id}`}>{scene.title}</option>)}
+                              <optgroup label="Momentos da gala">
+                                {galaScenes.map(scene => <option key={scene.id} value={`scene:${scene.id}`}>{scene.title}</option>)}
+                              </optgroup>
+                              <optgroup label="Outras cenas">
+                                {standardStudioScenes.map(scene => <option key={scene.id} value={`scene:${scene.id}`}>{scene.title}</option>)}
                               </optgroup>
                               {(state.assets.customStages.length > 0 || unavailableStage) && (
                                 <optgroup label="Biblioteca de cenas">

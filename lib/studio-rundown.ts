@@ -1,21 +1,10 @@
 import { isCustomStageId, type CustomStageDraft } from './studio-custom-scenes';
 import type { ProgramItem } from './event-program';
-import { galaScenes } from './gala-scenes';
+import { studioScenes } from './studio-scenes';
 import type { StudioSlide } from './studio-slides';
 
-export const rundownScenes = [
-  { id: 'welcome', title: 'Boas-vindas' },
-  { id: 'drama_countdown', title: 'Contagem Regressiva (Drama / Palco)' },
-  { id: 'custom_stage', title: 'Cena Personalizável' },
-  ...galaScenes,
-  { id: 'gallery_mural', title: 'Galeria Live' },
-  { id: 'wordcloud', title: 'Nuvem de Palavras' },
-  { id: 'tribute', title: 'Avisos da organização' },
-  { id: 'gratitude', title: 'Agradecimento e encerramento' },
-] as const;
-
 export type RundownCue =
-  | { kind: 'scene'; scene: typeof rundownScenes[number]['id'] }
+  | { kind: 'scene'; scene: typeof studioScenes[number]['id'] }
   | { kind: 'custom'; id: string }
   | { kind: 'slides'; auto: boolean }
   | { kind: 'poll'; id: number };
@@ -57,7 +46,7 @@ export function parseCue(value: unknown): RundownCue | null | undefined {
     return { kind: 'custom', id: value.slice(7) };
   }
   if (value === 'slides:auto' || value === 'slides:manual') return { kind: 'slides', auto: value === 'slides:auto' };
-  const scene = rundownScenes.find(entry => value === `scene:${entry.id}`);
+  const scene = studioScenes.find(entry => value === `scene:${entry.id}`);
   if (scene) return { kind: 'scene', scene: scene.id };
 
   const match = typeof value === 'string' && /^poll:([1-9]\d*)$/.exec(value);
@@ -66,7 +55,7 @@ export function parseCue(value: unknown): RundownCue | null | undefined {
 
 export function cueLabel(cue: RundownCue | null, assets: RundownAssets): string {
   if (cue?.kind === 'custom') return assets.customStages.find(stage => stage.id === cue.id)?.name ?? 'Cena indisponível';
-  if (cue?.kind === 'scene') return rundownScenes.find(scene => scene.id === cue.scene)?.title ?? '';
+  if (cue?.kind === 'scene') return studioScenes.find(scene => scene.id === cue.scene)?.title ?? '';
   if (cue?.kind === 'slides') return cue.auto ? 'Slides · automático' : 'Slides · manual';
   if (cue?.kind === 'poll') {
     const poll = assets.polls.find(candidate => candidate.id === cue.id);

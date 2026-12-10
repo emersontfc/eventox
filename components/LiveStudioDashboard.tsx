@@ -24,6 +24,7 @@ import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import { projectorFrame, PROJECTOR_TIMEOUT_MS, type ProjectorReport } from '@/lib/projector-status';
 import { wordCloudJoinPath } from '@/lib/word-cloud';
 import { galaScenes, isManualScreenScene } from '@/lib/gala-scenes';
+import { studioScenes } from '@/lib/studio-scenes';
 
 type WordCloudEntry = { id: number; content: string; votes: number; status: string };
 
@@ -69,28 +70,12 @@ interface GameSession {
   topPlayers?: Array<{ nickname: string; score: number; avatar?: string; tableNumber?: string }>;
 }
 
-const sceneLibrary = [
-  ...galaScenes,
-  { id: 'drama_countdown', title: 'Contagem Drama / Palco', desc: 'Cronómetro personalizável para estreia', duration: 180, icon: '⏱️' },
-  { id: 'custom_stage', title: 'Cena Personalizável', desc: 'Textos, imagem, cores e animações', duration: 20, icon: '🎨' },
-  { id: 'welcome', title: 'Boas-vindas', desc: 'Abertura oficial e anfitrião', duration: 15, icon: '✦' },
-  { id: 'countdown', title: 'Contagem Regressiva', desc: 'Cronómetro oficial da noite', duration: 15, icon: '⏳' },
-  { id: 'arrivals', title: 'Chegadas Recentes', desc: 'Acolhimento aos convidados', duration: 15, icon: '✨' },
-  { id: 'schedule', title: 'Programa do Evento', desc: 'Momentos publicados no convite', duration: 15, icon: '📋' },
-  { id: 'gallery_mural', title: 'Galeria Live', desc: 'Fotos e vídeos aprovados', duration: 15, icon: '📷' },
-  { id: 'quiz', title: 'Quiz Live Interativo', desc: 'Competição Kahoot com PIN e pódio', duration: 20, icon: '🎮' },
-  { id: 'poll', title: 'Votação', desc: 'Pergunta, opções e resultados', duration: 15, icon: '📊' },
-  { id: 'wordcloud', title: 'Nuvem de Palavras', desc: 'Palavras enviadas pelo público', duration: 15, icon: '☁️' },
-  { id: 'tribute', title: 'Avisos da organização', desc: 'Informações para os convidados', duration: 15, icon: '📣' },
-  { id: 'gratitude', title: 'Agradecimento e encerramento', desc: 'Mensagem de despedida aos convidados', duration: 15, icon: '✦' },
-];
-
 function sceneTitle(id: string) {
   if (id === 'local_video') return 'Vídeo local';
   if (id === liveCameraScene) return 'Câmara Live';
   if (id === tableSpotlightScene) return 'Mesa no Ar';
   if (id === 'slides') return 'Slides';
-  return sceneLibrary.find(scene => scene.id === id)?.title || id.replaceAll('_', ' ');
+  return studioScenes.find(scene => scene.id === id)?.title || id.replaceAll('_', ' ');
 }
 
 async function studioRequest(url: string, init: RequestInit) {
@@ -874,7 +859,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                       {sceneTitle(stagedSceneId)}
                     </h4>
                     <p className="text-xs text-neutral-400 truncate">
-                      {sceneLibrary.find(s => s.id === stagedSceneId)?.desc}
+                      {studioScenes.find(s => s.id === stagedSceneId)?.desc}
                     </p>
                   </div>
 
@@ -892,7 +877,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
 
             <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
               <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
-                {sceneLibrary.map((s, index) => {
+                {studioScenes.map((s, index) => {
                   const isCurrent = currentScene === s.id && !screenData?.projection;
                   const isStaged = stagedSceneId === s.id;
 
