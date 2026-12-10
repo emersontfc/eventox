@@ -1,8 +1,9 @@
 'use client';
+import { useProjectorWakeLock } from '@/hooks/use-projector-wake-lock';
 import { useProjectorImages } from '@/hooks/use-projector-images';
 import { useProjectorRundown } from '@/hooks/use-projector-rundown';
-import type { ProjectorRundown } from '@/lib/projector-rundown';
-import { INVITE_TIME_ZONE } from '@/lib/guest-invitation';
+import { parseProjectorRehearsal, projectorClockNow, rehearsalSpeed, scheduleMinute, type ProjectorRehearsal, type ProjectorRundown } from '@/lib/projector-rundown';
+import { invitationStart, INVITE_TIME_ZONE } from '@/lib/guest-invitation';
 import { useLocalProjectorVideo } from '@/hooks/use-local-projector-video';
 import type { ProgramItem } from '../../../lib/event-program';
 import type { ActiveProjection } from '@/lib/projection';
@@ -28,7 +29,7 @@ import {
 import { wordCloudJoinPath } from '@/lib/word-cloud';
 import sceneStyles from '@/components/screen-scene.module.css';
 
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import {
   Sparkles, Maximize2, Minimize2, Calendar, MapPin, Clock,
   Award, Users, QrCode as QrCodeIcon, AlertTriangle,
@@ -39,8 +40,19 @@ import QRCode from 'qrcode';
 
 const WORDS_PER_PAGE = 6;
 const rehearsalClock = new Intl.DateTimeFormat('pt-PT', {
-  timeZone: INVITE_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  timeZone: INVITE_TIME_ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
+
+function countdownUntil(target: number, now: number) {
+  const remaining = Math.max(0, Math.ceil((target - now) / 1000));
+  return {
+    days: Math.floor(remaining / 86_400),
+    hours: Math.floor(remaining / 3600) % 24,
+    minutes: Math.floor(remaining / 60) % 60,
+    seconds: remaining % 60,
+    isPast: remaining === 0,
+  };
+}
 
 interface ScreenData {
   rundown?: ProjectorRundown | null;
@@ -172,7 +184,13 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [previewScene, setPreviewScene] = useState<string | null>(null);
   const [localVideoSession, setLocalVideoSession] = useState('');
   const [projectorToken, setProjectorToken] = useState('');
-  const [rehearsal, setRehearsal] = useState('');
+  const [rehearsalFragment, setRehearsalFragment] = useState('');
+  const rehearsal = useMemo<ProjectorRehearsal | null>(() => {
+    const parsed = parseProjectorRehearsal(rehearsalFragment);
+    if (parsed) return parsed;
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rehearsalFragment)) return null;
+    return { offsetMs: scheduleMinute(rehearsalFragment) * 60_000, startedAt: projectorClockNow(), rate: rehearsalSpeed };
+  }, [rehearsalFragment]);
   const [offline, setOffline] = useState(false);
   const [welcomeOverlayGuest, setWelcomeOverlayGuest] = useState<ScreenData['recentArrivals'][number] | null>(null);
   const knownArrivalIdsRef = useRef<Set<number> | null>(null);
@@ -183,6 +201,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     plan, serverTime: serverScreen?.timestamp, offline: offline && !previewMode, automatic,
     rehearsal, emergency: Boolean(serverScreen?.settings.emergencyMode),
   });
+  useProjectorWakeLock(Boolean(plan && !previewMode && (automatic || rehearsal)));
   const playback = local?.playback;
   const visual = playback?.visual;
   const screenData = serverScreen && local && (playback || rehearsal) ? {
@@ -230,8 +249,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     const readProjectorLink = () => {
       const fragment = new URLSearchParams(window.location.hash.slice(1));
       setProjectorToken(fragment.get('projector') ?? '');
-      const time = fragment.get('ensaio') ?? '';
-      setRehearsal(/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '');
+      setRehearsalFragment(fragment.get('ensaio') ?? '');
       const local = fragment.get('video-local') ?? '';
       setLocalVideoSession(/^[0-9a-f-]{36}$/i.test(local) ? local : '');
     };
@@ -252,7 +270,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const [questionSecondsRemaining, setQuestionSecondsRemaining] = useState<number>(20);
 
   // General countdown timer state
-  const [timeLeft, setTimeLeft] = useState<{
+  const [liveTimeLeft, setTimeLeft] = useState<{
     days: number;
     hours: number;
     minutes: number;
@@ -573,32 +591,17 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     return () => { current = false; };
   }, [slug, quizPin]);
 
-  // Live countdown calculation for event date
+  const eventDate = screenData?.event.eventDate;
+  const eventStart = eventDate ? invitationStart(eventDate).getTime() : NaN;
+  const timeLeft = rehearsal && local && Number.isFinite(eventStart)
+    ? countdownUntil(eventStart, local.now) : liveTimeLeft;
   useEffect(() => {
-    if (!screenData?.event?.eventDate) return;
-
-    const calcTime = () => {
-      const target = new Date(screenData.event.eventDate).getTime();
-      const now = new Date().getTime();
-      const diff = target - now;
-
-      if (diff <= 0) {
-        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0, isPast: true });
-        return;
-      }
-
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
-      setTimeLeft({ days, hours, minutes, seconds, isPast: false });
-    };
-
-    calcTime();
-    const interval = setInterval(calcTime, 1000);
-    return () => clearInterval(interval);
-  }, [screenData?.event?.eventDate]);
+    if (!Number.isFinite(eventStart) || rehearsal) return;
+    const tick = () => setTimeLeft(countdownUntil(eventStart, Date.now()));
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [eventStart, rehearsal]);
 
   // Auto-rotate quotes
   useEffect(() => {
@@ -742,9 +745,16 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       className={`event-stage relative h-screen w-screen overflow-hidden bg-black flex items-center justify-center select-none font-sans ${previewMode ? 'event-stage-preview' : ''}`}
     >
       {rehearsal && (
-        <p className="pointer-events-none absolute left-4 top-4 z-50 rounded-lg bg-black/85 px-3 py-2 text-sm font-semibold text-amber-200">
-          {local ? `Ensaio · ${rehearsalClock.format(local.now)}` : 'Ensaio · roteiro indisponível'}
-        </p>
+        <div className="pointer-events-none absolute left-4 top-4 z-50 rounded-lg bg-black/85 px-3 py-2 text-sm text-amber-200">
+          <strong>{local ? `Ensaio · ${rehearsalClock.format(local.now)} · ${rehearsal.rate === 1 ? 'Tempo real' : 'Acelerado'}` : 'Ensaio · roteiro indisponível'}</strong>
+          {local && <p>
+            {playback?.next
+              ? `A seguir ${playback.next.time} · ${playback.next.title}`
+              : !playback && plan?.slots[0]
+                ? `Primeiro momento ${plan.slots[0].item.time} · ${plan.slots[0].item.title}`
+                : 'Último momento do roteiro'}
+          </p>}
+        </div>
       )}
       {/* OBS Studio Clean Feed Canvas (Full bleed, adapts to all screen dimensions) */}
       <div

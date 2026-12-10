@@ -147,6 +147,9 @@
 .prepared h3 { font-size: 1.05rem; font-weight: 750; margin: 4px 0; overflow-wrap: anywhere; }
 .prepared p { margin: 4px 0; color: #d6e4f4; font-size: .86rem; }
 .prepared .actions { margin: 0; }
+.rehearsal { grid-template-columns: minmax(0, 1fr); }
+.rehearsal .actions { align-items: end; }
+.rehearsal label { display: grid; gap: 5px; font-size: .85rem; }
 .preview {
   grid-column: 1 / -1;
   width: min(100%, 570px);

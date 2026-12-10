@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { rehearsalSpeed, scheduleMinute, scheduledPlayback, type ProjectorRundown } from '@/lib/projector-rundown';
+import { projectorClockNow, scheduledPlayback, type ProjectorRehearsal, type ProjectorRundown } from '@/lib/projector-rundown';
 
 export function useProjectorRundown({
   plan, serverTime, offline, automatic, rehearsal, emergency,
@@ -10,12 +10,12 @@ export function useProjectorRundown({
   serverTime?: number;
   offline: boolean;
   automatic: boolean;
-  rehearsal: string;
+  rehearsal: ProjectorRehearsal | null;
   emergency: boolean;
 }) {
   const liveOrigin = useRef(0);
   const [liveClock, setLiveClock] = useState(0);
-  const [rehearsalElapsed, setRehearsalElapsed] = useState(0);
+  const [rehearsalClock, setRehearsalClock] = useState(0);
 
   useEffect(() => {
     liveOrigin.current = performance.now();
@@ -32,16 +32,16 @@ export function useProjectorRundown({
   }, [serverTime, offline, automatic, rehearsal]);
 
   useEffect(() => {
-    setRehearsalElapsed(0);
     if (!rehearsal) return;
-    const start = performance.now();
-    const timer = window.setInterval(() => setRehearsalElapsed((performance.now() - start) * rehearsalSpeed), 100);
+    const tick = () => setRehearsalClock(projectorClockNow());
+    tick();
+    const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
   }, [rehearsal]);
 
   if (!plan || emergency || (!rehearsal && (!offline || !automatic))) return null;
   const now = rehearsal
-    ? plan.dayStart + scheduleMinute(rehearsal) * 60_000 + rehearsalElapsed
+    ? plan.dayStart + rehearsal.offsetMs + Math.max(0, rehearsalClock - rehearsal.startedAt) * rehearsal.rate
     : liveClock;
   return { now, playback: scheduledPlayback(plan, now, Boolean(rehearsal)) };
 }

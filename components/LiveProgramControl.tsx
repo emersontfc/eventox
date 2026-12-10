@@ -7,6 +7,7 @@ import { cueLabel, cueValue, rundownMomentKeys } from '@/lib/studio-rundown';
 import { galaScenes } from '@/lib/gala-scenes';
 import { standardStudioScenes } from '@/lib/studio-scenes';
 import { INVITE_TIME_ZONE } from '@/lib/guest-invitation';
+import { projectorClockNow, rehearsalSpeed, scheduleMinute, type ProjectorRehearsal } from '@/lib/projector-rundown';
 import ScaledStagePreview from './ScaledStagePreview';
 import { CustomStageCanvas } from './CustomScenesRenderer';
 import { CinemaSlide } from './CinemaSlide';
@@ -20,14 +21,16 @@ const eventClock = new Intl.DateTimeFormat('pt-PT', {
 export default function LiveProgramControl({ slug, rehearsing, onRehearse }: {
   slug: string;
   rehearsing: boolean;
-  onRehearse: (time: string) => void;
+  onRehearse: (rehearsal: ProjectorRehearsal | null) => void;
 }) {
   const endpoint = `/api/events/${encodeURIComponent(slug)}/live-program`;
   const [state, setState] = useState<LiveProgramPanelState | null>(null);
   const [preparedKey, setPreparedKey] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [notice, setNotice] = useState('');
-  const [rehearsalTime, setRehearsalTime] = useState<string | null>(null);
+  const [rehearsalStart, setRehearsalStart] = useState<'now' | 'first' | 'time'>('now');
+  const [rehearsalTime, setRehearsalTime] = useState('');
+  const [rehearsalRate, setRehearsalRate] = useState<ProjectorRehearsal['rate']>(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [clock, setClock] = useState<number | null>(null);
@@ -131,6 +134,16 @@ export default function LiveProgramControl({ slug, rehearsing, onRehearse }: {
   const slidesReady = preparedCue?.kind !== 'slides' || !!state?.assets.slides.ready;
   const cueReady = slidesReady && (preparedCue?.kind !== 'custom' || !!preparedStage) && (preparedCue?.kind !== 'poll' || !!preparedPoll);
 
+  function startRehearsal() {
+    const first = state?.program[0]?.time;
+    const sample = clockSample.current;
+    if (!first || (rehearsalStart === 'now' && !sample)) return;
+    const serverTime = sample ? sample.serverNow + performance.now() - sample.receivedAt : 0;
+    const time = rehearsalStart === 'now' ? eventClock.format(serverTime) : rehearsalStart === 'first' ? first : rehearsalTime;
+    const offsetMs = scheduleMinute(time) * 60_000 + (rehearsalStart === 'now' ? Math.floor(serverTime % 60_000) : 0);
+    if (Number.isFinite(offsetMs)) onRehearse({ offsetMs, startedAt: projectorClockNow(), rate: rehearsalRate });
+  }
+
   return (
     <section className={styles.control} aria-labelledby="live-program-heading">
       <header className={styles.header}>
@@ -154,20 +167,43 @@ export default function LiveProgramControl({ slug, rehearsing, onRehearse }: {
           ) : (
             <>
               {state.canProject && (
-                <section className={styles.prepared} aria-label="Ensaio do roteiro">
+                <section className={`${styles.prepared} ${styles.rehearsal}`} aria-label="Ensaio do roteiro">
                   <div>
                     <h3>Ensaio do roteiro</h3>
-                    <p>Escolhe a hora inicial. No projetor, cada minuto do roteiro passa em 5 segundos.</p>
+                    <p>Testa os horários no projetor sem alterar o programa em direto.</p>
                   </div>
                   <div className={styles.actions}>
                     {rehearsing ? (
-                      <button type="button" className={styles.secondary} onClick={() => onRehearse('')}>Terminar ensaio</button>
+                      <button type="button" className={styles.secondary} onClick={() => onRehearse(null)}>Terminar ensaio</button>
                     ) : (
                       <>
-                        <input aria-label="Hora inicial do ensaio" type="time" className={styles.secondary}
-                          value={rehearsalTime ?? state.program[0].time} onChange={event => setRehearsalTime(event.target.value)} />
-                        <button type="button" className={styles.secondary} disabled={rehearsalTime === ''}
-                          onClick={() => onRehearse(rehearsalTime ?? state.program[0].time)}>Ensaiar no projetor</button>
+                        <label>
+                          Começar
+                          <select className={styles.secondary} value={rehearsalStart}
+                            onChange={event => setRehearsalStart(event.target.value as typeof rehearsalStart)}>
+                            <option value="now">Pela hora atual de Maputo</option>
+                            <option value="first">No primeiro momento ({state.program[0].time})</option>
+                            <option value="time">Numa hora à escolha</option>
+                          </select>
+                        </label>
+                        {rehearsalStart === 'time' && (
+                          <label>
+                            Hora inicial
+                            <input type="time" className={styles.secondary} value={rehearsalTime}
+                              onChange={event => setRehearsalTime(event.target.value)} />
+                          </label>
+                        )}
+                        <label>
+                          Ritmo
+                          <select className={styles.secondary} value={rehearsalRate}
+                            onChange={event => setRehearsalRate(event.target.value === '1' ? 1 : rehearsalSpeed)}>
+                            <option value="1">Tempo real</option>
+                            <option value={rehearsalSpeed}>Acelerado (1 min em 5 s)</option>
+                          </select>
+                        </label>
+                        <button type="button" className={styles.primary}
+                          disabled={(rehearsalStart === 'time' && !rehearsalTime) || (rehearsalStart === 'now' && clock === null)}
+                          onClick={startRehearsal}>Ensaiar no projetor</button>
                       </>
                     )}
                   </div>

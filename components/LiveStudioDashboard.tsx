@@ -25,6 +25,7 @@ import { projectorFrame, PROJECTOR_TIMEOUT_MS, type ProjectorReport } from '@/li
 import { wordCloudJoinPath } from '@/lib/word-cloud';
 import { galaScenes } from '@/lib/gala-scenes';
 import { invitationStart, INVITE_TIME_ZONE } from '@/lib/guest-invitation';
+import type { ProjectorRehearsal } from '@/lib/projector-rundown';
 import { openEventProjector } from '@/lib/projector-window';
 import { studioScenes } from '@/lib/studio-scenes';
 
@@ -130,6 +131,14 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [stagedSceneId, setStagedSceneId] = useState('');
   const [rotationBusy, setRotationBusy] = useState(false);
   const [rehearsing, setRehearsing] = useState(false);
+  const rehearsalKey = `eventox-rehearsal:${slug}`;
+  useEffect(() => {
+    try {
+      setRehearsing(sessionStorage.getItem(rehearsalKey) === 'active');
+    } catch {
+      setRehearsing(false);
+    }
+  }, [rehearsalKey]);
   const [sceneBusy, setSceneBusy] = useState(false);
   const [syncInterrupted, setSyncInterrupted] = useState(false);
   const [syncMode, setSyncMode] = useState<'connecting' | 'live' | 'polling'>('connecting');
@@ -366,14 +375,20 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     }
   };
 
-  function setProjectorRehearsal(time: string) {
+  function setProjectorRehearsal(rehearsal: ProjectorRehearsal | null) {
     const params = new URLSearchParams(projectorPath?.split('#')[1]);
-    params.set('ensaio', time);
+    params.set('ensaio', rehearsal ? `${rehearsal.offsetMs}.${rehearsal.startedAt}.${rehearsal.rate}` : '');
     if (!openEventProjector(slug, params)) {
       setError('O navegador bloqueou a janela do projetor.');
       return;
     }
-    setRehearsing(Boolean(time));
+    setRehearsing(Boolean(rehearsal));
+    try {
+      if (rehearsal) sessionStorage.setItem(rehearsalKey, 'active');
+      else sessionStorage.removeItem(rehearsalKey);
+    } catch {
+      // The current Studio tab can still end the rehearsal without session storage.
+    }
   }
 
   const handleNextScene = async () => {

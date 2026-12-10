@@ -3,6 +3,23 @@ import type { CustomCountdownConfig, CustomStageConfig } from './studio-custom-s
 import type { StudioSlide } from './studio-slides';
 
 export const rehearsalSpeed = 12;
+const dayMs = 86_400_000;
+
+export type ProjectorRehearsal = {
+  offsetMs: number;
+  startedAt: number;
+  rate: 1 | typeof rehearsalSpeed;
+};
+
+export function projectorClockNow() {
+  return Math.floor(performance.timeOrigin + performance.now());
+}
+
+export function parseProjectorRehearsal(value: string): ProjectorRehearsal | null {
+  const match = /^(\d{1,8})\.(\d{13})\.(1|12)$/.exec(value);
+  if (!match || Number(match[1]) >= dayMs) return null;
+  return { offsetMs: Number(match[1]), startedAt: Number(match[2]), rate: match[3] === '1' ? 1 : rehearsalSpeed };
+}
 
 export type RundownVisual = {
   scene: string;
