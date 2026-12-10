@@ -177,7 +177,7 @@ export const staffGuide: GuideChapter[] = [
         description: 'O Estúdio inclui boas-vindas, contagem decrescente, chegadas, programa e galeria. As cenas de gala incluem entrada solene, brinde, fotografia de grupo, pausa para o serviço, hora dos presentes, saída para ver os fogos e regresso ao salão.',
         steps: [
           'Ativa o roteiro automático para lançar as cenas associadas à hora de Maputo. Usa o avanço manual nos momentos que dependem do sinal do MC.',
-          'Para testar antes do evento, abre Roteiro de palco e escolhe Ensaiar no projetor. Podes começar pela hora atual de Maputo, pelo primeiro momento ou por outra hora. Escolhe Tempo real para testar o ritmo do evento e termina o ensaio para regressar ao direto.',
+          'Para testar antes do evento, abre a aba Ensaio no Estúdio Live e escolhe Ensaiar no projetor. Podes começar pela hora atual de Maputo, pelo primeiro momento ou por outra hora. Escolhe Tempo real para testar o ritmo do evento e termina o ensaio para regressar ao direto.',
           'Antes do evento, abre o projetor com internet para carregar o roteiro e as imagens. Mantém a janela aberta para continuar as mudanças programadas se a ligação cair.',
         ],
       },

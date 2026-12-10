@@ -18,8 +18,9 @@ const eventClock = new Intl.DateTimeFormat('pt-PT', {
   timeZone: INVITE_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
-export default function LiveProgramControl({ slug, rehearsing, onRehearse }: {
+export default function LiveProgramControl({ slug, rehearsalTab, rehearsing, onRehearse }: {
   slug: string;
+  rehearsalTab: boolean;
   rehearsing: boolean;
   onRehearse: (rehearsal: ProjectorRehearsal | null) => void;
 }) {
@@ -148,8 +149,8 @@ export default function LiveProgramControl({ slug, rehearsing, onRehearse }: {
     <section className={styles.control} aria-labelledby="live-program-heading">
       <header className={styles.header}>
         <div>
-          <h2 id="live-program-heading"><CalendarDays size={21} aria-hidden="true" /> Roteiro de palco</h2>
-          <p>Prepara os momentos manualmente ou ativa o roteiro automático no Estúdio.</p>
+          <h2 id="live-program-heading"><CalendarDays size={21} aria-hidden="true" /> {rehearsalTab ? 'Ensaio' : 'Roteiro de palco'}</h2>
+          {!rehearsalTab && <p>Prepara os momentos manualmente ou ativa o roteiro automático no Estúdio.</p>}
           <p>Hora de Maputo{clock !== null && <> · <time dateTime={eventClock.format(clock)}>{eventClock.format(clock)}</time></>}</p>
         </div>
         <button type="button" className={styles.secondary} disabled={busy} onClick={() => void refresh(true)}>Atualizar</button>
@@ -157,7 +158,55 @@ export default function LiveProgramControl({ slug, rehearsing, onRehearse }: {
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {error && <p className={styles.error} role="alert">{error}</p>}
       {!state && !error && <p role="status">A carregar o programa…</p>}
-      {state && (
+      {state && rehearsalTab && (
+        <>
+          {!state.program.length && !rehearsing && <p>Publica os momentos na secção Programa para ensaiar.</p>}
+          {state.canProject && (state.program.length > 0 || rehearsing) && (
+            <section className={`${styles.prepared} ${styles.rehearsal}`} aria-label="Ensaio do roteiro">
+              <div>
+                <h3>Ensaio do roteiro</h3>
+                <p>Testa os horários no projetor sem alterar o programa em direto.</p>
+              </div>
+              <div className={styles.actions}>
+                {rehearsing ? (
+                  <button type="button" className={styles.secondary} onClick={() => onRehearse(null)}>Terminar ensaio</button>
+                ) : (
+                  <>
+                    <label>
+                      Começar
+                      <select className={styles.secondary} value={rehearsalStart}
+                        onChange={event => setRehearsalStart(event.target.value as typeof rehearsalStart)}>
+                        <option value="now">Pela hora atual de Maputo</option>
+                        <option value="first">No primeiro momento ({state.program[0].time})</option>
+                        <option value="time">Numa hora à escolha</option>
+                      </select>
+                    </label>
+                    {rehearsalStart === 'time' && (
+                      <label>
+                        Hora inicial
+                        <input type="time" className={styles.secondary} value={rehearsalTime}
+                          onChange={event => setRehearsalTime(event.target.value)} />
+                      </label>
+                    )}
+                    <label>
+                      Ritmo
+                      <select className={styles.secondary} value={rehearsalRate}
+                        onChange={event => setRehearsalRate(event.target.value === '1' ? 1 : rehearsalSpeed)}>
+                        <option value="1">Tempo real</option>
+                        <option value={rehearsalSpeed}>Acelerado (1 min em 5 s)</option>
+                      </select>
+                    </label>
+                    <button type="button" className={styles.primary}
+                      disabled={(rehearsalStart === 'time' && !rehearsalTime) || (rehearsalStart === 'now' && clock === null)}
+                      onClick={startRehearsal}>Ensaiar no projetor</button>
+                  </>
+                )}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+      {state && !rehearsalTab && (
         <>
           <LiveProgramHighlights state={state} dark />
           {state.cueError && <p className={styles.error} role="status">{state.current?.title} · {state.cueError}</p>}
@@ -166,49 +215,6 @@ export default function LiveProgramControl({ slug, rehearsing, onRehearse }: {
             <p>Publica os momentos na secção Programa para os acompanhar durante a gala.</p>
           ) : (
             <>
-              {state.canProject && (
-                <section className={`${styles.prepared} ${styles.rehearsal}`} aria-label="Ensaio do roteiro">
-                  <div>
-                    <h3>Ensaio do roteiro</h3>
-                    <p>Testa os horários no projetor sem alterar o programa em direto.</p>
-                  </div>
-                  <div className={styles.actions}>
-                    {rehearsing ? (
-                      <button type="button" className={styles.secondary} onClick={() => onRehearse(null)}>Terminar ensaio</button>
-                    ) : (
-                      <>
-                        <label>
-                          Começar
-                          <select className={styles.secondary} value={rehearsalStart}
-                            onChange={event => setRehearsalStart(event.target.value as typeof rehearsalStart)}>
-                            <option value="now">Pela hora atual de Maputo</option>
-                            <option value="first">No primeiro momento ({state.program[0].time})</option>
-                            <option value="time">Numa hora à escolha</option>
-                          </select>
-                        </label>
-                        {rehearsalStart === 'time' && (
-                          <label>
-                            Hora inicial
-                            <input type="time" className={styles.secondary} value={rehearsalTime}
-                              onChange={event => setRehearsalTime(event.target.value)} />
-                          </label>
-                        )}
-                        <label>
-                          Ritmo
-                          <select className={styles.secondary} value={rehearsalRate}
-                            onChange={event => setRehearsalRate(event.target.value === '1' ? 1 : rehearsalSpeed)}>
-                            <option value="1">Tempo real</option>
-                            <option value={rehearsalSpeed}>Acelerado (1 min em 5 s)</option>
-                          </select>
-                        </label>
-                        <button type="button" className={styles.primary}
-                          disabled={(rehearsalStart === 'time' && !rehearsalTime) || (rehearsalStart === 'now' && clock === null)}
-                          onClick={startRehearsal}>Ensaiar no projetor</button>
-                      </>
-                    )}
-                  </div>
-                </section>
-              )}
               {prepared && (
                 <section className={styles.prepared} aria-label="Momento preparado">
                   <div>

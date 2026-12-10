@@ -114,7 +114,7 @@ function StudioMonitor({ slug, title, sceneId }: { slug: string; title: string; 
 
 export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [cameraTable, setCameraTable] = useState<{ name: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<'monitor' | 'custom-scenes' | 'projection' | 'local-video' | 'program' | 'polls' | 'slides' | 'camera' | 'tables-live' | 'games' | 'interactions' | 'messages'>('monitor');
+  const [activeTab, setActiveTab] = useState<'monitor' | 'custom-scenes' | 'projection' | 'local-video' | 'program' | 'rehearsal' | 'polls' | 'slides' | 'camera' | 'tables-live' | 'games' | 'interactions' | 'messages'>('monitor');
   const [wordEntries, setWordEntries] = useState<WordCloudEntry[] | null>(null);
   const [wordCloudError, setWordCloudError] = useState('');
   const [moderatingWord, setModeratingWord] = useState<number | null>(null);
@@ -828,7 +828,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               </div>
 
               {rotationConfigured && (
-                <p className="text-xs text-neutral-400">No dia do evento, as trocas seguem o Roteiro de palco. Para testar antes, usa o ensaio.</p>
+                <p className="text-xs text-neutral-400">No dia do evento, as trocas seguem o Roteiro de palco. Para testar antes, abre a aba Ensaio.</p>
               )}
             </div>
           </div>
@@ -967,6 +967,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           { id: 'projection', label: 'Projeção', icon: Eye },
           { id: 'local-video', label: 'Vídeo local', icon: Film },
           { id: 'program', label: 'Roteiro de palco', icon: CalendarDays },
+          { id: 'rehearsal', label: 'Ensaio', icon: Play },
           { id: 'slides', label: 'Slides', icon: Film },
           { id: 'camera', label: 'Câmara Live', icon: Video },
           { id: 'tables-live', label: 'Mesa no Ar', icon: Radio },
@@ -1073,7 +1074,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       <div hidden={activeTab !== 'local-video'}>
         <LocalVideoStudio key={slug} ref={localVideoStudio} slug={slug} projectorPath={projectorPath} emergency={isEmergency} />
       </div>
-      {activeTab === 'program' && <LiveProgramControl slug={slug} rehearsing={rehearsing} onRehearse={setProjectorRehearsal} />}
+      {(activeTab === 'program' || activeTab === 'rehearsal') && <LiveProgramControl slug={slug} rehearsalTab={activeTab === 'rehearsal'} rehearsing={rehearsing} onRehearse={setProjectorRehearsal} />}
       <div hidden={activeTab !== 'camera'}><CameraStudioPanel slug={slug} captionTable={cameraTable} /></div>
       {activeTab === 'tables-live' && (
         <TableSpotlightPanel slug={slug} live={screenData?.tableSpotlight ?? null} emergency={isEmergency}
