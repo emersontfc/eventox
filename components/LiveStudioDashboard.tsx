@@ -143,6 +143,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [stagedSceneId, setStagedSceneId] = useState('');
   const [rotationBusy, setRotationBusy] = useState(false);
   const [sceneBusy, setSceneBusy] = useState(false);
+  const [syncInterrupted, setSyncInterrupted] = useState(false);
   const [syncMode, setSyncMode] = useState<'connecting' | 'live' | 'polling'>('connecting');
   const studioRequestRef = useRef<AbortController | null>(null);
   const [tickerInput, setTickerInput] = useState('');
@@ -276,8 +277,9 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       }
 
       if (!screenRes.ok) throw new Error('Não foi possível sincronizar o ecrã.');
-    } catch (err: any) {
-      if (!signal.aborted) setError(err.message || 'Erro ao sincronizar com o Estúdio Live');
+      setSyncInterrupted(false);
+    } catch {
+      if (!signal.aborted) setSyncInterrupted(true);
     } finally {
       if (studioRequestRef.current === controller) studioRequestRef.current = null;
       if (!signal.aborted) setLoading(false);
@@ -313,7 +315,9 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       fallbackInterval = setInterval(loadStudioState, 4000);
     }
 
+    window.addEventListener('online', loadStudioState);
     return () => {
+      window.removeEventListener('online', loadStudioState);
       if (eventSource) eventSource.close();
       if (fallbackInterval) clearInterval(fallbackInterval);
       studioRequestRef.current?.abort();
@@ -727,8 +731,8 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         </div>
       </header>
       <div className="studio-status-row">
-        <span className="studio-sync" data-connected={syncMode === 'live'} aria-live="polite">
-          {loading ? 'A ligar…' : !screenData ? 'Ecrã indisponível' : syncMode === 'live' ? 'Ligação em direto' : 'Atualização periódica'}
+        <span className="studio-sync" data-connected={syncMode === 'live' && !syncInterrupted} aria-live="polite">
+          {loading ? 'A ligar…' : syncInterrupted ? 'Sincronização interrompida · vídeo local disponível' : !screenData ? 'Ecrã indisponível' : syncMode === 'live' ? 'Ligação em direto' : 'Atualização periódica'}
         </span>
         {screenData && <span>No ar <strong>{localVideoOnAir ? 'Vídeo local' : screenData.projection ? 'Projeção' : currentSceneName}</strong></span>}
         {screenData && <span>{manualScene || !rotationEnabled ? 'Avanço manual' : 'Rotação automática ativa'}</span>}

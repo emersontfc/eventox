@@ -187,8 +187,8 @@ export const staffGuide: GuideChapter[] = [
       },
       {
         title: 'Mostra um vídeo guardado no computador',
-        description: 'Em Estúdio Live → Vídeo local, abre o ecrã no computador ligado ao projetor, move a janela para o projetor e carrega em F. Escolhe o ficheiro e usa Enviar vídeo para o ar. Se o navegador pedir, carrega em Reproduzir com som na janela do projetor.',
-        steps: ['O vídeo é reproduzido no navegador, sem upload. Quando termina, o ecrã regressa à cena online. Também podes usar Parar e voltar à cena.'],
+        description: 'Em Estúdio Live → Vídeo local, abre o ecrã no computador ligado ao projetor, move a janela para o projetor e carrega em F. Adiciona os ficheiros na ordem que queres e usa Enviar playlist para o ar. Se o navegador pedir, carrega em Reproduzir com som na janela do projetor.',
+        steps: ['A playlist é reproduzida no navegador, sem upload. Mantém aberta a janela do projetor durante uma falha de internet. No fim da fila, o ecrã volta à última cena recebida e sincroniza quando a ligação regressar.'],
       },
       {
         title: 'Projeta a sequência do formando',

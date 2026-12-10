@@ -293,6 +293,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
   const projectionVisible = !!screenData?.projection;
   const emergency = !!screenData?.settings.emergencyMode;
   const localVideo = useLocalProjectorVideo(slug, screenData ? localVideoSession : '', emergency);
+  const projectedClip = localVideo.clip;
   const localOnAir = localVideo.playing && !emergency;
   const spotlightId = screenData?.tableSpotlight?.id;
   useEffect(() => {
@@ -366,7 +367,6 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
     } catch {
       if (controller.signal.aborted) return;
       setError('A carregar transmissão do evento…');
-      setScreenData(previous => previous?.projection ? { ...previous, projection: null } : previous);
     } finally {
       if (screenRequest.current === controller) {
         screenRequest.current = null;
@@ -404,31 +404,15 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       };
     }
 
-    refresh();
+    if (localVideoSession) startPolling();
+    else refresh();
     try {
       eventSource = new EventSource(`/api/screen/${encodeURIComponent(slug)}/stream`);
-      eventSource.onopen = () => { stopPolling(); refresh(); };
-      eventSource.addEventListener('update', (e: MessageEvent) => {
-        try {
-          const payload = JSON.parse(e.data);
-          if (payload?.settings) {
-            setScreenData((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                settings: {
-                  ...prev.settings,
-                  ...payload.settings,
-                },
-                customStage: payload.customStage !== undefined ? payload.customStage : prev.customStage,
-                tableSpotlight: payload.tableSpotlight !== undefined ? payload.tableSpotlight : prev.tableSpotlight,
-                activeMessage: payload.activeMessage !== undefined ? payload.activeMessage : prev.activeMessage,
-              };
-            });
-          }
-        } catch {}
+      eventSource.onopen = () => {
+        if (!localVideoSession) stopPolling();
         refresh();
-      });
+      };
+      eventSource.addEventListener('update', refresh);
       eventSource.onerror = startPolling;
     } catch {
       startPolling();
@@ -445,7 +429,7 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
       screenRequest.current?.abort();
       screenRequest.current = null;
     };
-  }, [slug, fetchScreenData, previewScene]);
+  }, [slug, fetchScreenData, previewScene, localVideoSession]);
 
   const projectionExpiry = screenData?.projection?.expiresAt ?? 0;
   const projectionId = screenData?.projection?.id;
@@ -1319,15 +1303,15 @@ export default function EventScreenPage({ params }: { params: Promise<{ slug: st
           </aside>
         )}
       </div>
-      {localVideo.clip && !emergency && (
+      {projectedClip && !emergency && (
         <div className="absolute inset-0 z-[60]" style={{ pointerEvents: localVideo.blocked ? 'auto' : 'none' }}>
-          <video key={localVideo.clip.id} ref={localVideo.video} src={localVideo.clip.url} playsInline
+          <video ref={localVideo.video} src={projectedClip.url} playsInline
             aria-label="Vídeo local no projetor"
             className="absolute inset-0 h-full w-full bg-black object-contain"
             style={{ visibility: localOnAir ? 'visible' : 'hidden' }}
-            onPlaying={localVideo.onPlaying}
-            onEnded={() => localVideo.finish('ended')}
-            onError={() => localVideo.finish('error', 'O navegador não conseguiu ler o vídeo. Tenta MP4 (H.264/AAC) ou WebM.')} />
+            onPlaying={() => localVideo.onPlaying(projectedClip)}
+            onEnded={() => localVideo.onEnded(projectedClip)}
+            onError={() => localVideo.onError(projectedClip)} />
           {localVideo.blocked && (
             <div className="absolute inset-0 grid place-items-center bg-black/50">
               <button className="rounded-xl bg-white px-6 py-4 font-bold text-slate-900" type="button"
