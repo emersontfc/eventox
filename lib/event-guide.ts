@@ -175,7 +175,7 @@ export const staffGuide: GuideChapter[] = [
       {
         title: 'Escolhe as cenas certas para cada momento',
         description: 'O Estúdio inclui boas-vindas, contagem decrescente, chegadas, programa e galeria. As cenas de gala incluem entrada solene, brinde, fotografia de grupo, pausa para o serviço, hora dos presentes, saída para ver os fogos e regresso ao salão.',
-        steps: ['Mantém o avanço manual durante os momentos que dependem do MC. O operador muda de cena quando a equipa der o sinal.'],
+        steps: ['Ativa o roteiro automático para lançar as cenas associadas à hora de Maputo. Usa o avanço manual nos momentos que dependem do sinal do MC.'],
       },
       {
         title: 'Prepara cenas na biblioteca',

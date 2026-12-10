@@ -8,10 +8,10 @@ import {
 } from '@/db/schema';
 import { eq, and, desc, asc, ne, sql, inArray, isNull } from 'drizzle-orm';
 import { getEventMembershipContext, logAuditAction, isEventAdmin } from '@/lib/auth';
-import { advanceScreenIfDue, publishScreenScene, readPreviousScene, restorePreviousScene } from '@/lib/screen-scene-server';
+import { publishScreenScene, readPreviousScene, restorePreviousScene } from '@/lib/screen-scene-server';
 import { readActiveProjection } from '@/lib/projection-server';
 import { getScreenLivePoll } from '@/lib/live-voting-server';
-import { readGuestProgram } from '@/lib/live-program-server';
+import { advanceScheduledRundown, readGuestProgram } from '@/lib/live-program-server';
 import { hasPermission } from '@/lib/permissions';
 import { recoverCameraScene } from '@/lib/live-camera-server';
 import { readLiveSlides } from '@/lib/studio-slides-server';
@@ -67,7 +67,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       .where(and(eq(screenScenes.eventId, event.id), eq(screenScenes.isActive, true)))
       .orderBy(asc(screenScenes.position), asc(screenScenes.id));
 
-    if (!previewOnly) settings = advanceScreenIfDue(db, recoverCameraScene(settings), scenes);
+    if (!previewOnly) settings = advanceScheduledRundown(db, event, recoverCameraScene(settings));
 
     // 3. Active / Recent broadcast message
     const [activeMessage] = await db
@@ -515,7 +515,6 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           target: screenSettings.eventId,
           set: {
             ...mode,
-            ...(body.autoRotate ? { sceneStartedAt: now } : {}),
             version: sql`${screenSettings.version} + 1`,
           },
         }).returning({ version: screenSettings.version });

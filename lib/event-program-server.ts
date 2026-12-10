@@ -26,3 +26,7 @@ export function readProgram(id: number, slug: string, db = getDb()) {
   }
   return { draft: fallback, published: fallback };
 }
+
+export function readPublishedTimeline(eventId: number, slug: string, db = getDb()) {
+  return [...readProgram(eventId, slug, db).published].sort((a, b) => a.time.localeCompare(b.time));
+}

@@ -4,19 +4,19 @@ import { readStageLibrary } from './studio-custom-scenes-server';
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../db';
-import { screenSettings, settings } from '../db/schema';
+import { events, screenSettings, settings } from '../db/schema';
 import type { ProgramItem } from './event-program';
-import { hasEventStarted } from './guest-invitation';
-import { readProgram } from './event-program-server';
-import { rundownPolls, takeRundownPoll } from './live-voting-server';
-import { launchStudioSlides, rundownSlides } from './studio-slides-server';
+import { hasEventStarted, invitationDates } from './guest-invitation';
+import { readPublishedTimeline } from './event-program-server';
+import { PollError, rundownPolls, takeRundownPoll } from './live-voting-server';
+import { launchStudioSlides, rundownSlides, SlideError } from './studio-slides-server';
 import { publishScreenScene } from './screen-scene-server';
 import { rundownMomentKeys, type RundownCue } from './studio-rundown';
 import type { GuestProgram, LiveProgramPanelState, OperatorLiveProgram, PublicLiveProgram } from './live-program';
 
 type StoredProgram =
   | { status: 'ready' | 'complete'; version: number }
-  | { status: 'live'; version: number; moment: ProgramItem; index: number; startedAt: string };
+  | { status: 'live'; version: number; moment: ProgramItem; index: number; startedAt: string; cueError?: string };
 
 type Action =
   | { type: 'select' | 'take'; index: number }
@@ -27,6 +27,8 @@ const liveProgramKey = (eventId: number) => `event-program:live:${eventId}`;
 
 type Db = ReturnType<typeof getDb>;
 type CueBindings = Record<string, RundownCue>;
+type RundownEvent = { id: number; slug: string };
+type ScreenState = typeof screenSettings.$inferSelect;
 export type RundownPermissions = { canProject: boolean; canLaunchPolls: boolean };
 
 const cueKey = (eventId: number) => `event-program:cues:${eventId}`;
@@ -75,6 +77,7 @@ function toOperatorState(state: StoredProgram, items: ProgramItem[], bindings: C
   return {
     ...publicState(state, items, currentIndex),
     currentIndex,
+    cueError: state.status === 'live' ? state.cueError ?? null : null,
     needsSelection: state.status === 'live' && currentIndex === null,
     revision,
     cues,
@@ -95,14 +98,14 @@ export function readGuestProgram(event: { id: number; slug: string; eventDate: s
 
   const db = getDb();
   const state = readStoredProgram(db, event.id);
-  const program = readProgram(event.id, event.slug, db).published;
+  const program = readPublishedTimeline(event.id, event.slug, db);
   const index = state.status === 'live' ? findCurrentIndex(state, program) : null;
   return { programVisible: true, program, liveProgram: publicState(state, program, index) };
 }
 
 function panelState(db: Db, eventId: number, permissions: RundownPermissions, state: OperatorLiveProgram): LiveProgramPanelState {
   return {
-    ...state, ...permissions,
+    ...state, ...permissions, serverNow: Date.now(),
     assets: {
       customStages: permissions.canProject ? readStageLibrary(eventId, db) : [],
       slides: permissions.canProject ? rundownSlides(db, eventId) : { count: 0, ready: false, first: null },
@@ -113,8 +116,89 @@ function panelState(db: Db, eventId: number, permissions: RundownPermissions, st
 
 export function readOperatorLiveProgram(eventId: number, slug: string, permissions: RundownPermissions): LiveProgramPanelState {
   const db = getDb();
-  const state = toOperatorState(readStoredProgram(db, eventId), readProgram(eventId, slug, db).published, readBindings(db, eventId), readStageLibrary(eventId, db));
+  const state = toOperatorState(readStoredProgram(db, eventId), readPublishedTimeline(eventId, slug, db), readBindings(db, eventId), readStageLibrary(eventId, db));
   return panelState(db, eventId, permissions, state);
+}
+
+function sendCue(db: Db, eventId: number, cue: RundownCue, now: number, stages: CustomStageDraft[]) {
+  const timestamp = new Date(now).toISOString();
+  switch (cue.kind) {
+    case 'custom': {
+      const stage = stages.find(entry => entry.id === cue.id);
+      if (!stage) return false;
+      publishScreenScene(db, eventId, customStageScene, timestamp, true, stage);
+      break;
+    }
+    case 'scene':
+      publishScreenScene(db, eventId, cue.scene, timestamp, true);
+      break;
+    case 'slides':
+      launchStudioSlides(db, eventId, cue.auto, now);
+      break;
+    case 'poll':
+      takeRundownPoll(db, eventId, cue.id);
+      break;
+  }
+  return true;
+}
+
+function isRundownRunning(screen: ScreenState) {
+  return screen.autoRotate && !screen.isPaused && !screen.holdScene && !screen.emergencyMode;
+}
+
+export function advanceScheduledRundown(db: Db, event: RundownEvent, screen: ScreenState, now = Date.now()): ScreenState {
+  if (!isRundownRunning(screen)) return screen;
+
+  const date = db.select({ eventDate: events.eventDate }).from(events).where(eq(events.id, event.id)).get();
+  const dayStart = Date.parse(invitationDates(date?.eventDate ?? '', now).opensAt ?? '');
+  const minute = Math.floor((now - dayStart) / 60_000);
+  if (!Number.isFinite(minute) || minute < 0 || minute >= 24 * 60) return screen;
+  const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+
+  function dueMoment(items: ProgramItem[], state: StoredProgram) {
+    if (state.status === 'complete') return -1;
+    const index = items.reduce((latest, item, i) =>
+      item.time <= time ? i : latest, -1);
+    if (index < 0 || state.status !== 'live') return index;
+    const current = findCurrentIndex(state, items);
+    return current === index || state.moment.time > items[index].time ||
+      (state.moment.time === items[index].time && current === null) ? -1 : index;
+  }
+
+  if (dueMoment(readPublishedTimeline(event.id, event.slug, db), readStoredProgram(db, event.id)) < 0) return screen;
+
+  return db.transaction((tx: Db) => {
+    const currentScreen = tx.select().from(screenSettings).where(eq(screenSettings.eventId, event.id)).get() ?? screen;
+    if (!isRundownRunning(currentScreen)) return currentScreen;
+    const state = readStoredProgram(tx, event.id);
+    const items = readPublishedTimeline(event.id, event.slug, tx);
+    const index = dueMoment(items, state);
+    if (index < 0) return currentScreen;
+
+    const cue = readBindings(tx, event.id)[rundownMomentKeys(items)[index]];
+    let projected = false;
+    let cueError: string | undefined;
+    if (cue) {
+      try {
+        const stages = cue.kind === 'custom' ? readStageLibrary(event.id, tx) : [];
+        projected = tx.transaction((inner: Db) => sendCue(inner, event.id, cue, now, stages));
+        if (!projected) cueError = 'A cena guardada já não está disponível.';
+      } catch (error) {
+        if (!(error instanceof PollError || error instanceof SlideError)) throw error;
+        cueError = error.message;
+      }
+    }
+
+    const startedAt = new Date(now).toISOString();
+    writeSetting(tx, liveProgramKey(event.id), {
+      status: 'live', version: state.version + 1, index, moment: items[index], startedAt, cueError,
+    } satisfies StoredProgram);
+
+    if (projected) return tx.select().from(screenSettings).where(eq(screenSettings.eventId, event.id)).get() ?? currentScreen;
+    return tx.update(screenSettings).set({
+      version: sql`coalesce(${screenSettings.version}, 0) + 1`, updatedAt: startedAt,
+    }).where(eq(screenSettings.eventId, event.id)).returning().get() ?? currentScreen;
+  }, { behavior: 'immediate' });
 }
 
 type ProgramResult = { state: LiveProgramPanelState; error?: string; status?: number };
@@ -122,7 +206,7 @@ type ProgramResult = { state: LiveProgramPanelState; error?: string; status?: nu
 export function updateLiveProgram(eventId: number, slug: string, revision: string, action: Action, permissions: RundownPermissions) {
   return getDb().transaction((tx: Db): ProgramResult => {
     const state = readStoredProgram(tx, eventId);
-    const items = readProgram(eventId, slug, tx).published;
+    const items = readPublishedTimeline(eventId, slug, tx);
     const bindings = readBindings(tx, eventId);
     const stages = readStageLibrary(eventId, tx);
     const current = toOperatorState(state, items, bindings, stages);
@@ -170,15 +254,7 @@ export function updateLiveProgram(eventId: number, slug: string, revision: strin
       if (!moment) return result('Seleciona um momento do programa publicado.');
       if (action.type === 'take') {
         const cue = current.cues[index];
-        if (cue?.kind === 'custom') {
-          const stage = stages.find(entry => entry.id === cue.id);
-          if (!stage) return result('A cena guardada não está disponível.');
-          publishScreenScene(tx, eventId, customStageScene, now, true, stage);
-        }
-        if (cue?.kind === 'scene') publishScreenScene(tx, eventId, cue.scene, now, true);
-        if (cue?.kind === 'slides') launchStudioSlides(tx, eventId, cue.auto, time);
-        if (cue?.kind === 'poll') takeRundownPoll(tx, eventId, cue.id);
-        published = !!cue;
+        published = !!cue && sendCue(tx, eventId, cue, time, stages);
       } else if (current.currentIndex === index) {
         return result();
       }
@@ -188,8 +264,10 @@ export function updateLiveProgram(eventId: number, slug: string, revision: strin
     writeSetting(tx, liveProgramKey(eventId), updated);
     if (!published) {
       tx.update(screenSettings)
-        .set({ version: sql`coalesce(${screenSettings.version}, 0) + 1`, updatedAt: now })
-        .where(eq(screenSettings.eventId, eventId)).run();
+        .set({
+          version: sql`coalesce(${screenSettings.version}, 0) + 1`, updatedAt: now,
+          ...(action.type === 'reset' || action.type === 'complete' ? { autoRotate: false } : {}),
+        }).where(eq(screenSettings.eventId, eventId)).run();
     }
     return { state: panelState(tx, eventId, permissions, toOperatorState(updated, items, bindings, stages)) };
   }, { behavior: 'immediate' }) as ProgramResult;

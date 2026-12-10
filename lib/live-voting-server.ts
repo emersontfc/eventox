@@ -203,9 +203,9 @@ function bumpScreen(db: ReturnType<typeof getDb>, eventId: number, scene?: 'poll
   const now = new Date().toISOString();
   if (scene === 'poll') rememberScreenCut(db, eventId, scene);
   const scenePatch = scene ? {
-    activeSceneId: scene, sceneStartedAt: now, autoRotate: false, isPaused: false, holdScene: false, stageStatus: 'no_ar',
+    activeSceneId: scene, sceneStartedAt: now, stageStatus: 'no_ar',
   } : {};
-  db.insert(screenSettings).values({ eventId, autoRotate: false, updatedAt: now, ...scenePatch })
+  db.insert(screenSettings).values({ eventId, updatedAt: now, ...scenePatch })
     .onConflictDoUpdate({
       target: screenSettings.eventId,
       set: { version: sql`${screenSettings.version} + 1`, updatedAt: now, ...scenePatch },

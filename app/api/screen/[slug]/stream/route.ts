@@ -6,7 +6,7 @@ import { eq, and, desc } from 'drizzle-orm';
 import { programKey } from '@/lib/event-program-server';
 import { readActiveProjection } from '@/lib/projection-server';
 import { recoverCameraScene } from '@/lib/live-camera-server';
-import { advanceScreenIfDue } from '@/lib/screen-scene-server';
+import { advanceScheduledRundown } from '@/lib/live-program-server';
 import { readPublicTableSpotlight } from '@/lib/table-spotlight-server';
 import { tableSpotlightScene } from '@/lib/table-spotlight';
 
@@ -49,7 +49,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
             .where(eq(screenSettings.eventId, event.id))
             .limit(1);
 
-          if (settings) settings = advanceScreenIfDue(db, recoverCameraScene(settings));
+          if (settings) settings = advanceScheduledRundown(db, event, recoverCameraScene(settings));
 
           const [latestMsg] = await db
             .select()

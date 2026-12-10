@@ -14,11 +14,13 @@ export type OperatorLiveProgram = PublicLiveProgram & {
   program: ProgramItem[];
   currentIndex: number | null;
   needsSelection: boolean;
+  cueError: string | null;
   revision: string;
   cues: (RundownCue | null)[];
 };
 
 export type LiveProgramPanelState = OperatorLiveProgram & {
+  serverNow: number;
   canProject: boolean;
   canLaunchPolls: boolean;
   assets: RundownAssets;

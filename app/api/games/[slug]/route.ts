@@ -185,7 +185,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     }
 
     const screenVersion = sql`coalesce(${screenSettings.version}, 0) + 1`;
-    const quizScene = { activeSceneId: 'quiz', autoRotate: false, isPaused: true, holdScene: false, updatedAt: now };
+    const quizScene = { activeSceneId: 'quiz', updatedAt: now };
+    const manualQuizScene = settings?.autoRotate ? { updatedAt: now } : quizScene;
     if (action === 'start-session') {
       if (!game) return NextResponse.json({ error: 'Quiz não encontrado.' }, { status: 404 });
       if (settings?.activeGameSessionId) return conflict('Já existe uma sala aberta. Encerra-a antes de iniciar outra.');
@@ -198,8 +199,11 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         const opened = db.insert(gameSessions).values({
           gameId: game.id, eventId, pin, status: 'lobby', currentQuestionIndex: 0, version: 1, createdAt: now,
         }).returning().get();
-        rememberScreenCut(db, eventId, 'quiz');
-        const screen = { ...quizScene, activeGameId: game.id, activeGameSessionId: opened.id, sceneStartedAt: now };
+        if (!settings?.autoRotate) rememberScreenCut(db, eventId, 'quiz');
+        const screen = {
+          ...manualQuizScene, activeGameId: game.id, activeGameSessionId: opened.id,
+          ...(!settings?.autoRotate ? { sceneStartedAt: now } : {}),
+        };
         db.insert(screenSettings).values({ eventId, ...screen }).onConflictDoUpdate({
           target: screenSettings.eventId, set: { ...screen, version: screenVersion },
         }).run();
@@ -238,7 +242,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         db.update(gameSessions).set({ status: 'question_active', currentQuestionIndex: index,
           questionStartedAt: now, version: sql`${gameSessions.version} + 1` })
           .where(eq(gameSessions.id, session.id)).run();
-        db.update(screenSettings).set({ ...quizScene, version: screenVersion }).where(eq(screenSettings.eventId, eventId)).run();
+        db.update(screenSettings).set({ ...manualQuizScene, version: screenVersion }).where(eq(screenSettings.eventId, eventId)).run();
       }, { behavior: 'immediate' });
       return NextResponse.json({ ok: true, status: 'question_active', questionIndex: index });
     }
@@ -248,9 +252,11 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       if (action === 'show-podium' && session.status === 'question_active') return conflict('Revela a resposta atual antes de mostrar o pódio.');
       const status = action === 'end-session' ? 'concluded' : action === 'show-podium' ? 'podium' : 'question_ended';
       const screen = status === 'concluded'
-        ? { activeSceneId: 'welcome', activeGameId: null, activeGameSessionId: null, autoRotate: false, isPaused: false,
-            holdScene: false, sceneStartedAt: now, updatedAt: now }
-        : quizScene;
+        ? {
+            activeGameId: null, activeGameSessionId: null, updatedAt: now,
+            ...(!settings?.autoRotate ? { activeSceneId: 'welcome', sceneStartedAt: now } : {}),
+          }
+        : manualQuizScene;
       db.transaction(() => {
         db.update(gameSessions).set({ status, version: sql`${gameSessions.version} + 1` })
           .where(eq(gameSessions.id, session.id)).run();

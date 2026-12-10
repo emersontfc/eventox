@@ -23,7 +23,8 @@ import QuizQuestionEditor from './QuizQuestionEditor';
 import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import { projectorFrame, PROJECTOR_TIMEOUT_MS, type ProjectorReport } from '@/lib/projector-status';
 import { wordCloudJoinPath } from '@/lib/word-cloud';
-import { galaScenes, isManualScreenScene } from '@/lib/gala-scenes';
+import { galaScenes } from '@/lib/gala-scenes';
+import { invitationStart, INVITE_TIME_ZONE } from '@/lib/guest-invitation';
 import { studioScenes } from '@/lib/studio-scenes';
 
 type WordCloudEntry = { id: number; content: string; votes: number; status: string };
@@ -346,7 +347,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const handlePublishStaged = () => changeScene('publish-staged');
 
   const handleToggleRotation = async () => {
-    const autoRotate = !rotationEnabled;
+    const autoRotate = !rotationConfigured;
     setRotationBusy(true);
     try {
       await studioRequest(`/api/screen/${slug}`, {
@@ -354,7 +355,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'toggle-auto-rotate', autoRotate }),
       });
-      showToast(autoRotate ? 'Rotação automática ativada.' : 'Avanço manual ativado.');
+      showToast(autoRotate ? 'Roteiro automático ativado.' : 'Avanço manual ativado.');
       await loadStudioState();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Não foi possível alterar a rotação.');
@@ -618,7 +619,6 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const currentScene = screenData?.settings?.activeSceneId || 'welcome';
   const currentSceneName = screenData?.customStageName || sceneTitle(currentScene);
   const previousScene = screenData?.previousScene;
-  const manualScene = isManualScreenScene(currentScene);
   const projectorPath = projector
     ? `/${encodeURIComponent(slug)}/screen#projector=${encodeURIComponent(projector.token)}`
     : null;
@@ -651,15 +651,10 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
     }
   }
   const isPaused = Boolean(screenData?.settings?.isPaused || screenData?.settings?.holdScene);
-  const rotationEnabled = screenData?.settings?.autoRotate === true && !isPaused;
+  const rotationConfigured = screenData?.settings?.autoRotate === true;
   const isEmergency = Boolean(screenData?.settings?.emergencyMode);
   const tickerText = screenData?.settings?.broadcastTicker;
 
-  const sceneStartedAtMs = screenData?.settings?.sceneStartedAt ? new Date(screenData.settings.sceneStartedAt).getTime() : 0;
-  const sceneDuration = screenData?.settings?.sceneDurationSeconds || screenData?.settings?.rotateInterval || 15;
-  const elapsedSeconds = sceneStartedAtMs ? Math.max(0, Math.floor((nowTime - sceneStartedAtMs) / 1000)) : 0;
-  const secondsRemaining = Math.max(0, sceneDuration - elapsedSeconds);
-  const progressPercent = Math.min(100, Math.round((elapsedSeconds / sceneDuration) * 100));
 
   return (
     <div className="studio-workspace space-y-5">
@@ -696,7 +691,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               {screenData?.event?.eventDate && (
                 <>
                   <span className="text-neutral-500">•</span>
-                  <span>Data: {new Date(screenData.event.eventDate).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+                  <span>Data: {invitationStart(screenData.event.eventDate).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: INVITE_TIME_ZONE })}</span>
                 </>
               )}
             </div>
@@ -728,7 +723,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
           {loading ? 'A ligar…' : syncInterrupted ? 'Sincronização interrompida · vídeo local disponível' : !screenData ? 'Ecrã indisponível' : syncMode === 'live' ? 'Ligação em direto' : 'Atualização periódica'}
         </span>
         {screenData && <span>No ar <strong>{localVideoOnAir ? 'Vídeo local' : screenData.projection ? 'Projeção' : currentSceneName}</strong></span>}
-        {screenData && <span>{manualScene || !rotationEnabled ? 'Avanço manual' : 'Rotação automática ativa'}</span>}
+        {screenData && <span>{!rotationConfigured ? 'Avanço manual' : isPaused ? 'Roteiro automático em pausa' : 'Roteiro automático'}</span>}
         {isEmergency && <strong className="studio-alert-state">Alerta ativo</strong>}
       </div>
       <div className="studio-status-row">
@@ -782,14 +777,14 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 </button>
                 <button
                   onClick={handleToggleRotation}
-                  disabled={rotationBusy || sceneBusy || (manualScene && !rotationEnabled)}
-                  aria-pressed={rotationEnabled}
+                  disabled={rotationBusy || sceneBusy || loading}
+                  aria-pressed={rotationConfigured}
                   className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
-                    rotationEnabled ? 'bg-amber-500 text-slate-950' : 'bg-white/10 text-white hover:bg-white/15'
+                    rotationConfigured ? 'bg-amber-500 text-slate-950' : 'bg-white/10 text-white hover:bg-white/15'
                   }`}
                 >
-                  {rotationEnabled ? <Pause size={14} /> : <Play size={14} />}
-                  {rotationEnabled ? 'Usar avanço manual' : 'Ativar rotação automática'}
+                  {rotationConfigured ? <Pause size={14} /> : <Play size={14} />}
+                  {rotationConfigured ? 'Usar avanço manual' : 'Ativar roteiro automático'}
                 </button>
                 <button type="button" className="studio-control" disabled={sceneBusy || !previousScene || isEmergency}
                   onClick={() => void changeScene('restore-previous-scene')}
@@ -805,17 +800,8 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
                 </button>
               </div>
 
-              {/* Countdown / Progress info */}
-              {rotationEnabled && !manualScene && (
-                <div className="text-xs text-neutral-400 flex items-center gap-2">
-                  <span>⏱️ Próxima cena em {secondsRemaining}s</span>
-                  <div className="w-24 h-2 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-400 transition-all duration-500"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                </div>
+              {rotationConfigured && (
+                <p className="text-xs text-neutral-400">As trocas seguem os horários publicados no Roteiro de palco.</p>
               )}
             </div>
           </div>

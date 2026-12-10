@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { settings } from '@/db/schema';
 import { getEventMembershipContext } from '@/lib/auth';
-import { readProgram } from '@/lib/event-program-server';
+import { readPublishedTimeline } from '@/lib/event-program-server';
 import { readLiveProgram } from '@/lib/live-program-server';
 import { MC_BRIEF_LIMIT, type McBrief, type McPanelData } from '@/lib/mc-brief';
 import { canEditMcBrief, hasPermission } from '@/lib/permissions';
@@ -43,7 +43,7 @@ export async function GET(_request: Request, { params }: Context) {
     const canReadProgramme = canEdit || hasPermission(role, permissions, 'program:view');
     if (!canReadBrief && !canReadProgramme) return reply({ error: 'Acesso reservado à equipa.' }, 403);
 
-    const items = canReadProgramme ? readProgram(event.id, event.slug).published : null;
+    const items = canReadProgramme ? readPublishedTimeline(event.id, event.slug) : null;
     const panel: McPanelData = {
       eventName: event.title, canEdit,
       programme: items ? { items, live: readLiveProgram(event.id, items) } : null,

@@ -1,8 +1,9 @@
+import { INVITE_TIME_ZONE } from '../lib/guest-invitation';
 import type { PublicLiveProgram } from '../lib/live-program';
 import styles from './live-program.module.css';
 
 const actualTime = new Intl.DateTimeFormat('pt-PT', {
-  timeZone: 'Africa/Maputo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  timeZone: INVITE_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
 export default function LiveProgramHighlights({ state, dark = false }: { state: PublicLiveProgram; dark?: boolean }) {
@@ -26,6 +27,7 @@ export default function LiveProgramHighlights({ state, dark = false }: { state: 
         <section className={styles.next}>
           <span className={styles.momentLabel}>A seguir</span>
           <strong>{state.next.title}</strong>
+          <time dateTime={state.next.time}>{state.next.time}</time>
           {state.next.description && <p>{state.next.description}</p>}
         </section>
       )}

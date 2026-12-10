@@ -27,6 +27,9 @@ export type GuestInvitationData = {
 };
 
 export const INVITE_TIME_ZONE = 'Africa/Maputo';
+const eventCalendarDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: INVITE_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+});
 
 export function invitationStart(eventDate: string) {
   const date = eventDate.trim();
@@ -42,9 +45,7 @@ export function invitationDates(eventDate: string, now = Date.now()) {
   const start = invitationStart(eventDate);
   if (!Number.isFinite(start.getTime())) return { startsAt: null, opensAt: null, dayOpen: false };
 
-  const isoDate = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: INVITE_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(start);
+  const isoDate = eventCalendarDate.format(start);
   const opens = new Date(`${isoDate}T00:00:00+02:00`);
   return { startsAt: start.toISOString(), opensAt: opens.toISOString(), dayOpen: now >= opens.getTime() };
 }

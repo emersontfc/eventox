@@ -96,7 +96,7 @@ function validSlides(db: Db, eventId: number, input: unknown): StudioSlide[] {
 
 function cutTo(db: Db, eventId: number, sceneId: string, now: number) {
   const timestamp = new Date(now).toISOString();
-  const patch = { activeSceneId: sceneId, sceneStartedAt: timestamp, updatedAt: timestamp, autoRotate: false, isPaused: false, stageStatus: 'no_ar' };
+  const patch = { activeSceneId: sceneId, sceneStartedAt: timestamp, updatedAt: timestamp, stageStatus: 'no_ar' };
   db.insert(screenSettings).values({ eventId, ...patch }).onConflictDoUpdate({
     target: screenSettings.eventId,
     set: { ...patch, version: sql`${screenSettings.version} + 1` },

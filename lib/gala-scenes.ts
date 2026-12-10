@@ -1,7 +1,3 @@
-import { liveCameraScene } from './live-camera';
-import { tableSpotlightScene } from './table-spotlight';
-import { customCountdownScene, customStageScene } from './studio-custom-scenes';
-
 export const galaScenes = [
   {
     id: 'gala_entrada',
@@ -65,10 +61,6 @@ export type GalaScene = typeof galaScenes[number];
 
 export function getGalaScene(id: string | null | undefined) {
   return galaScenes.find(scene => scene.id === id);
-}
-
-export function isManualScreenScene(id: string | null | undefined) {
-  return id === liveCameraScene || id === tableSpotlightScene || id === customCountdownScene || id === customStageScene || id === 'quiz' || id === 'slides' || id === 'wordcloud' || id === 'poll' || !!getGalaScene(id);
 }
 
 export function galaSceneMessage(scene: GalaScene, hostName: string) {

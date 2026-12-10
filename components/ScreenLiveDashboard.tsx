@@ -159,15 +159,18 @@ export default function ScreenLiveDashboard({ slug }: { slug: string }) {
   // Toggle Hold / Pause rotation
   const toggleHold = async () => {
     if (!screenState) return;
-    const nextHold = !screenState.settings.holdScene;
+    const { autoRotate, holdScene } = screenState.settings;
+    const action = autoRotate
+      ? { action: 'toggle-hold', isPaused: !holdScene }
+      : { action: 'toggle-auto-rotate', autoRotate: true };
     try {
       const res = await fetch(`/api/screen/${slug}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'toggle-hold', holdScene: nextHold }),
+        body: JSON.stringify(action),
       });
       if (!res.ok) throw new Error('Falha ao alternar pausa');
-      showNotification(nextHold ? 'Rotação pausada (Cena Fixada)' : 'Rotação automática retomada');
+      showNotification(!autoRotate ? 'Roteiro automático ativado.' : holdScene ? 'Roteiro automático retomado.' : 'Roteiro em pausa.');
       loadData();
     } catch (err: any) {
       setError(err.message);
@@ -338,7 +341,7 @@ export default function ScreenLiveDashboard({ slug }: { slug: string }) {
                     ? 'bg-amber-100 text-amber-800'
                     : 'bg-emerald-100 text-emerald-800'
                 }`}>
-                  {settings?.holdScene ? 'Cena Fixa (Pausado)' : 'Rotação Automática'}
+                  {settings?.holdScene ? 'Cena fixa' : settings?.autoRotate ? 'Roteiro automático' : 'Avanço manual'}
                 </span>
                 <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 uppercase">
                   Tema: {settings?.theme || 'midnight_gold'}
@@ -406,14 +409,15 @@ export default function ScreenLiveDashboard({ slug }: { slug: string }) {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               onClick={toggleHold}
+              disabled={!settings}
               className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 font-bold text-sm transition ${
                 settings?.holdScene
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   : 'bg-amber-600 hover:bg-amber-700 text-white'
               }`}
             >
-              {settings?.holdScene ? <Play size={16} /> : <Pause size={16} />}
-              {settings?.holdScene ? 'Retomar Rotação Automática' : 'Fixar Cena Atual (Pausar)'}
+              {!settings?.autoRotate || settings.holdScene ? <Play size={16} /> : <Pause size={16} />}
+              {!settings?.autoRotate ? 'Ativar roteiro automático' : settings.holdScene ? 'Retomar roteiro automático' : 'Fixar cena atual'}
             </button>
 
             <button

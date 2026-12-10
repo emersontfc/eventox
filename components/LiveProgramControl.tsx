@@ -6,11 +6,16 @@ import type { LiveProgramPanelState } from '../lib/live-program';
 import { cueLabel, cueValue, rundownMomentKeys } from '@/lib/studio-rundown';
 import { galaScenes } from '@/lib/gala-scenes';
 import { standardStudioScenes } from '@/lib/studio-scenes';
+import { INVITE_TIME_ZONE } from '@/lib/guest-invitation';
 import ScaledStagePreview from './ScaledStagePreview';
 import { CustomStageCanvas } from './CustomScenesRenderer';
 import { CinemaSlide } from './CinemaSlide';
 import LiveProgramHighlights from './LiveProgramHighlights';
 import styles from './live-program.module.css';
+
+const eventClock = new Intl.DateTimeFormat('pt-PT', {
+  timeZone: INVITE_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
 
 export default function LiveProgramControl({ slug }: { slug: string }) {
   const endpoint = `/api/events/${encodeURIComponent(slug)}/live-program`;
@@ -20,8 +25,24 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [clock, setClock] = useState<number | null>(null);
+  const clockSample = useRef<{ serverNow: number; receivedAt: number } | null>(null);
   const reading = useRef<AbortController | null>(null);
   const writing = useRef(false);
+
+  const updateState = useCallback((result: LiveProgramPanelState) => {
+    setState(result);
+    clockSample.current = { serverNow: result.serverNow, receivedAt: performance.now() };
+    setClock(result.serverNow);
+  }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const sample = clockSample.current;
+      if (sample) setClock(sample.serverNow + performance.now() - sample.receivedAt);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const refresh = useCallback(async (showError = false) => {
     if (writing.current || reading.current) return;
@@ -31,7 +52,7 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
       const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error('Não foi possível carregar o programa ao vivo.');
       const result = await response.json() as LiveProgramPanelState;
-      if (!controller.signal.aborted) setState(result);
+      if (!controller.signal.aborted) updateState(result);
       if (showError) setError('');
     } catch (failure) {
       if (showError && !controller.signal.aborted) {
@@ -40,10 +61,12 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
     } finally {
       if (reading.current === controller) reading.current = null;
     }
-  }, [endpoint]);
+  }, [endpoint, updateState]);
 
   useEffect(() => {
     setState(null);
+    clockSample.current = null;
+    setClock(null);
     setPreparedKey(null);
     setShowPreview(false);
     void refresh(true);
@@ -74,10 +97,10 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
       });
       if (!response.ok) {
         const result = await response.json() as { state?: LiveProgramPanelState; error?: string };
-        if (result.state) setState(result.state);
+        if (result.state) updateState(result.state);
         throw new Error(result.error || 'Não foi possível atualizar o programa.');
       }
-      setState(await response.json() as LiveProgramPanelState);
+      updateState(await response.json() as LiveProgramPanelState);
       if (type === 'take' || type === 'select' || type === 'reset' || type === 'complete') {
         setPreparedKey(null);
         setShowPreview(false);
@@ -108,7 +131,8 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
       <header className={styles.header}>
         <div>
           <h2 id="live-program-heading"><CalendarDays size={21} aria-hidden="true" /> Roteiro de palco</h2>
-          <p>Usa o programa publicado para preparar e lançar cada momento.</p>
+          <p>Prepara os momentos manualmente ou ativa o roteiro automático no Estúdio.</p>
+          <p>Hora de Maputo{clock !== null && <> · <time dateTime={eventClock.format(clock)}>{eventClock.format(clock)}</time></>}</p>
         </div>
         <button type="button" className={styles.secondary} disabled={busy} onClick={() => void refresh(true)}>Atualizar</button>
       </header>
@@ -118,6 +142,7 @@ export default function LiveProgramControl({ slug }: { slug: string }) {
       {state && (
         <>
           <LiveProgramHighlights state={state} dark />
+          {state.cueError && <p className={styles.error} role="status">{state.current?.title} · {state.cueError}</p>}
           {state.needsSelection && <p className={styles.error} role="status">O momento em curso foi alterado no programa. Seleciona o momento atual.</p>}
           {!state.program.length ? (
             <p>Publica os momentos na secção Programa para os acompanhar durante a gala.</p>
