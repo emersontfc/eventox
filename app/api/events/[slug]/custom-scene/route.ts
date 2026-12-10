@@ -1,3 +1,4 @@
+import { removeCustomStageBindings } from '@/lib/live-program-server';
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
@@ -186,14 +187,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
 
     if (body.target === 'stage') {
       return db.transaction((tx: typeof db) => {
-        const named = body.action === 'save-draft' || body.action === 'publish-draft' || body.action === 'duplicate';
+        const deleting = body.action === 'delete-draft';
+        const named = deleting || body.action === 'save-draft' || body.action === 'publish-draft' || body.action === 'duplicate';
         const library = named ? readStageLibrary(event.id, tx) : [];
         const selected = body.id ? library.find(draft => draft.id === body.id) : undefined;
-        if ((named && body.id && (!isCustomStageId(body.id) || !selected)) || (body.action === 'duplicate' && !selected)) {
+        if ((named && body.id && (!isCustomStageId(body.id) || !selected)) || ((deleting || body.action === 'duplicate') && !selected)) {
           return NextResponse.json({ error: 'A cena guardada já não está disponível.' }, { status: 404 });
         }
         if (selected && selected.revision !== body.revision) {
           return NextResponse.json({ error: 'A cena mudou noutro painel. Atualiza a biblioteca e tenta novamente.' }, { status: 409 });
+        }
+        if (deleting && selected) {
+          const updated = library.filter(draft => draft.id !== selected.id);
+          writeStageLibrary(event.id, updated, tx);
+          removeCustomStageBindings(tx, event.id, selected.id);
+          return NextResponse.json({ ok: true, library: updated });
         }
         if (named && (body.action === 'duplicate' || !selected) && library.length >= 100) {
           return NextResponse.json({ error: 'A biblioteca atingiu o limite de 100 cenas.' }, { status: 409 });

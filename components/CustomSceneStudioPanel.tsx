@@ -118,7 +118,10 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
     setErrorMsg(null);
   }
 
-  const sendStage = async (action: 'save-draft' | 'publish-draft' | 'duplicate') => {
+  const sendStage = async (action: 'save-draft' | 'publish-draft' | 'duplicate' | 'delete-draft') => {
+    if (action === 'delete-draft' && (!prepared || !window.confirm(
+      `Apagar «${prepared.name}» da biblioteca e retirar esta ação dos momentos do Roteiro de palco?`,
+    ))) return;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -128,11 +131,11 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
         body: JSON.stringify({ target: 'stage', action, id: prepared?.id, revision: prepared?.revision, name, config: stage }),
       });
       const json = await res.json() as { draft?: CustomStageDraft; library?: CustomStageDraft[]; error?: string };
-      if (!res.ok || !json.draft || !json.library) throw new Error(json.error || 'Erro ao guardar cena.');
+      if (!res.ok || !json.library || (action !== 'delete-draft' && !json.draft)) throw new Error(json.error || 'Erro ao guardar cena.');
       setLibrary(json.library);
-      prepare(json.draft);
+      prepare(json.draft ?? null);
       if (action === 'publish-draft') onUpdated?.();
-      showToast(action === 'publish-draft' ? 'Cena enviada para o ar.' : action === 'duplicate' ? 'Cópia criada.' : 'Rascunho guardado.');
+      showToast(action === 'delete-draft' ? 'Cena apagada da biblioteca.' : action === 'publish-draft' ? 'Cena enviada para o ar.' : action === 'duplicate' ? 'Cópia criada.' : 'Rascunho guardado.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao guardar cena.');
     } finally {
@@ -519,7 +522,10 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
                 <button type="button" className="studio-control" disabled={saving || uploading} onClick={() => selectDraft(null)}>Nova cena</button>
                 <button type="button" className="studio-control" disabled={!prepared || stageIsDirty || saving || uploading}
                   onClick={() => void sendStage('duplicate')}>Duplicar cena</button>
+                <button type="button" className="studio-control text-rose-300" disabled={!prepared || saving || uploading}
+                  onClick={() => void sendStage('delete-draft')}>Apagar cena</button>
               </div>
+              {prepared && <p className="text-sm text-slate-300">A editar «{prepared.name}»</p>}
               <label className="block text-sm text-white">Nome na biblioteca
                 <input value={name} maxLength={100} onChange={event => setName(event.target.value)}
                   className="mt-1 w-full min-h-11 rounded-xl bg-slate-950 border border-white/20 px-3" />
@@ -548,7 +554,7 @@ export default function CustomSceneStudioPanel({ slug, activeSceneId, onUpdated 
                 onClick={() => void sendStage('save-draft')}
                 className="w-full min-h-10 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs cursor-pointer"
               >
-                Guardar rascunho
+                {prepared ? 'Guardar alterações' : 'Guardar cena'}
               </button>
             </div>
           </div>

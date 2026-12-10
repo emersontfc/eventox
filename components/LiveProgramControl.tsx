@@ -293,7 +293,7 @@ export default function LiveProgramControl({ slug, rehearsalTab, rehearsing, onR
                                 {standardStudioScenes.map(scene => <option key={scene.id} value={`scene:${scene.id}`}>{scene.title}</option>)}
                               </optgroup>
                               {(state.assets.customStages.length > 0 || unavailableStage) && (
-                                <optgroup label="Biblioteca de cenas">
+                                <optgroup label="Cenas personalizadas guardadas">
                                   {unavailableStage && <option value={cueValue(cue)}>Cena indisponível</option>}
                                   {state.assets.customStages.map(stage => <option key={stage.id} value={`custom:${stage.id}`}>{stage.name}</option>)}
                                 </optgroup>

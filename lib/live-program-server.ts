@@ -39,6 +39,14 @@ function readBindings(db: Db, eventId: number): CueBindings {
   return row ? JSON.parse(row.value) as CueBindings : {};
 }
 
+export function removeCustomStageBindings(db: Db, eventId: number, stageId: string) {
+  const bindings = readBindings(db, eventId);
+  const remaining = Object.entries(bindings).filter(([, cue]) => cue.kind !== 'custom' || cue.id !== stageId);
+  if (remaining.length !== Object.keys(bindings).length) {
+    writeSetting(db, cueKey(eventId), Object.fromEntries(remaining));
+  }
+}
+
 function writeSetting(db: Db, key: string, data: unknown) {
   const value = JSON.stringify(data);
   db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
