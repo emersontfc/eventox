@@ -13,6 +13,7 @@ import { rankGuestNames } from '../lib/guest-name-search';
 import { useLiveRefresh } from '../hooks/use-live-refresh';
 import { hasPermission } from '../lib/permissions';
 import { canOpenOrganizerSection, organizerSectionPermissions } from '../lib/organizer-sections';
+import { openEventProjector } from '../lib/projector-window';
 import Hospitality from './Hospitality';
 import GuestImport from './GuestImport';
 import Committee from './Committee';
@@ -441,8 +442,12 @@ export default function AdminDashboard({
               </a>
             )}
             {can('screen:control') && (
-              <a className="organizer-header-action" href={`/${slug}/screen`} target="_blank" rel="noopener noreferrer"
-                aria-label="Abrir ecrã do evento" title="Abrir ecrã do evento">
+              <a className="organizer-header-action" href={`/${encodeURIComponent(slug)}/screen`} target="_blank" rel="noopener noreferrer"
+                aria-label="Abrir ecrã do evento" title="Abrir ecrã do evento"
+                onClick={event => {
+                  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                  if (openEventProjector(slug)) event.preventDefault();
+                }}>
                 <MonitorPlay size={18} aria-hidden="true" /><span>Ecrã</span>
               </a>
             )}

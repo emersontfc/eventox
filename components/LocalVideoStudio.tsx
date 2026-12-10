@@ -1,15 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, Film, Play, SkipForward, Square, X } from 'lucide-react';
 import { localVideoChannel, type LocalVideoCommand, type LocalVideoReport } from '@/lib/local-video';
+import { openEventProjector, updateProjectorFragment } from '@/lib/projector-window';
 
 type Phase = 'offline' | 'connecting' | 'ready' | 'loading' | 'playing' | 'blocked';
 
-export default function LocalVideoStudio({ slug, projectorPath, emergency }: {
+export type LocalVideoStudioHandle = { openScreen: () => boolean };
+
+export default function LocalVideoStudio({ slug, projectorPath, emergency, ref }: {
   slug: string;
   projectorPath: string | null;
   emergency: boolean;
+  ref: Ref<LocalVideoStudioHandle>;
 }) {
   const [files, setFiles] = useState<{ id: string; file: File }[]>([]);
   const [index, setIndex] = useState(0);
@@ -43,6 +47,7 @@ export default function LocalVideoStudio({ slug, projectorPath, emergency }: {
       channel.current = null;
       current.current = null;
       setPhase('offline');
+      setNotice('');
     }, 1000);
     return () => {
       window.clearInterval(timer);
@@ -50,56 +55,66 @@ export default function LocalVideoStudio({ slug, projectorPath, emergency }: {
     };
   }, []);
 
+  useEffect(() => {
+    if (projectorPath && screen.current && !screen.current.closed) {
+      updateProjectorFragment(screen.current, projectorPath, new URLSearchParams(projectorPath.split('#')[1]));
+    }
+  }, [projectorPath]);
+
   function openScreen() {
-    setError('');
-    setNotice('');
     if (screen.current && !screen.current.closed) {
       screen.current.focus();
-      return;
+      return true;
     }
-    if (typeof BroadcastChannel === 'undefined' || !globalThis.crypto?.randomUUID) {
-      setError('Usa um navegador atualizado e uma ligação HTTPS para abrir o ecrã local.');
-      return;
-    }
-
-    const session = crypto.randomUUID();
-    const url = new URL(projectorPath ?? `/${encodeURIComponent(slug)}/screen`, window.location.origin);
-    const params = new URLSearchParams(url.hash.slice(1));
-    params.set('video-local', session);
-    url.hash = params.toString();
+    setError('');
+    setNotice('');
+    const session = typeof BroadcastChannel !== 'undefined' && typeof globalThis.crypto?.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : null;
+    const params = new URLSearchParams(projectorPath?.split('#')[1]);
+    if (session) params.set('video-local', session);
     channel.current?.close();
-    const link = localVideoChannel(slug, session);
-    channel.current = link;
-    link.onmessage = ({ data }: MessageEvent<LocalVideoReport>) => {
-      if (data?.type === 'ready' || data?.type === 'offline') {
-        current.current = null;
-        setPhase(data.type === 'ready' ? 'ready' : 'connecting');
-        return;
-      }
-      if (!data || !('id' in data) || data.id !== current.current) return;
-      if (data.type === 'loading' || data.type === 'playing' || data.type === 'blocked') {
-        setIndex(data.index);
-        setPhase(data.type);
-      } else if (data.type === 'skipped') {
-        setError(data.message || 'O ficheiro não abriu. A passar ao próximo vídeo.');
-      } else {
-        current.current = null;
-        setPhase('ready');
-        if (data.type === 'error') setError(data.message || 'Não foi possível reproduzir o vídeo.');
-        else setNotice('O ecrã regressou à cena online.');
-      }
-    };
+    channel.current = null;
+    current.current = null;
 
-    screen.current = window.open(url.href, '_blank');
+    if (session) {
+      const link = localVideoChannel(slug, session);
+      channel.current = link;
+      link.onmessage = ({ data }: MessageEvent<LocalVideoReport>) => {
+        if (data?.type === 'ready' || data?.type === 'offline') {
+          current.current = null;
+          setPhase(data.type === 'ready' ? 'ready' : 'connecting');
+          return;
+        }
+        if (!data || !('id' in data) || data.id !== current.current) return;
+        if (data.type === 'loading' || data.type === 'playing' || data.type === 'blocked') {
+          setIndex(data.index);
+          setPhase(data.type);
+        } else if (data.type === 'skipped') {
+          setError(data.message || 'O ficheiro não abriu. A passar ao próximo vídeo.');
+        } else {
+          current.current = null;
+          setPhase('ready');
+          if (data.type === 'error') setError(data.message || 'Não foi possível reproduzir o vídeo.');
+          else setNotice('O ecrã regressou à cena online.');
+        }
+      };
+    }
+
+    screen.current = openEventProjector(slug, params);
     if (!screen.current) {
-      link.close();
+      channel.current?.close();
       channel.current = null;
       setPhase('offline');
       setError('O navegador bloqueou a janela. Autoriza janelas deste site e tenta novamente.');
-      return;
+      return false;
     }
-    setPhase('connecting');
+    if (session) setPhase('connecting');
+    else setError('Para reproduzir vídeos locais, usa um navegador atualizado e uma ligação HTTPS.');
+    return true;
   }
+
+  useImperativeHandle(ref, () => ({ openScreen }));
 
   function send() {
     if (!files.length || phase !== 'ready' || !channel.current || emergency) return;
@@ -120,10 +135,10 @@ export default function LocalVideoStudio({ slug, projectorPath, emergency }: {
     <section className="rounded-2xl border border-white/10 bg-slate-900 p-5 space-y-4" aria-labelledby="local-video-heading">
       <div className="space-y-1">
         <h2 id="local-video-heading" className="flex items-center gap-2 text-lg font-bold"><Film size={20} aria-hidden="true" /> Vídeo local</h2>
-        <p className="text-sm text-slate-300">Abre o ecrã neste computador, move a janela para o projetor e carrega em F. Adiciona os vídeos, organiza a ordem e envia a playlist para o ar.</p>
+        <p className="text-sm text-slate-300">A playlist passa na mesma janela das cenas. Abre o projetor neste computador, move a janela para o ecrã da sala e carrega em F.</p>
       </div>
       <button className="studio-control" type="button" onClick={openScreen}>
-        <ExternalLink size={16} aria-hidden="true" /> {phase === 'offline' ? 'Abrir ecrã local' : 'Focar ecrã local'}
+        <ExternalLink size={16} aria-hidden="true" /> {phase === 'offline' ? 'Abrir projetor' : 'Focar projetor'}
       </button>
       <label className="grid gap-2 text-sm max-w-xl">
         Adicionar vídeos
@@ -166,9 +181,9 @@ export default function LocalVideoStudio({ slug, projectorPath, emergency }: {
       </div>
       <p role="status" className="text-sm text-slate-300">
         {notice || (emergency ? 'Aviso de emergência ativo.' : ({
-          offline: 'Ecrã local fechado.',
-          connecting: 'À espera do ecrã local.',
-          ready: 'Ecrã local pronto.',
+          offline: 'Playlist desligada do projetor.',
+          connecting: 'A ligar a playlist ao projetor.',
+          ready: 'Projetor pronto para a playlist.',
           loading: `A abrir vídeo ${index + 1} de ${files.length}.`,
           playing: `Vídeo ${index + 1} de ${files.length} no ar.`,
           blocked: 'Carrega em «Reproduzir com som» na janela do projetor.',

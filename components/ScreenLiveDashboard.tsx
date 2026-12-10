@@ -7,6 +7,7 @@ import {
   Volume2, Shield, Eye, X, Check, Users, MessageSquare, Radio,
   Maximize2, ArrowRight
 } from 'lucide-react';
+import { openEventProjector } from '@/lib/projector-window';
 
 interface Scene {
   id: number;
@@ -290,7 +291,7 @@ export default function ScreenLiveDashboard({ slug }: { slug: string }) {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => window.open(`/${slug}/screen`, '_blank')}
+            onClick={() => openEventProjector(slug)}
             className="flex items-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2.5 text-sm font-bold text-white transition shadow-sm"
           >
             <Monitor size={17} /> Abrir Ecrã 16:9 no Projetor <ExternalLink size={14} />

@@ -9,7 +9,7 @@ import {
   ChevronLeft, Award, ThumbsUp, ArrowRight, Music, AlertCircle, Copy, Film, Video, Undo2
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import LocalVideoStudio from './LocalVideoStudio';
+import LocalVideoStudio, { type LocalVideoStudioHandle } from './LocalVideoStudio';
 import ProjectionQueue from './ProjectionQueue';
 import LiveProgramControl from './LiveProgramControl';
 import CameraStudioPanel from './CameraStudioPanel';
@@ -146,6 +146,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
   const [syncInterrupted, setSyncInterrupted] = useState(false);
   const [syncMode, setSyncMode] = useState<'connecting' | 'live' | 'polling'>('connecting');
   const studioRequestRef = useRef<AbortController | null>(null);
+  const localVideoStudio = useRef<LocalVideoStudioHandle>(null);
   const [tickerInput, setTickerInput] = useState('');
   const [emergencyText, setEmergencyText] = useState('Atenção a todos os presentes: por favor aguardem instruções da organização.');
   const [nowTime, setNowTime] = useState(Date.now());
@@ -725,8 +726,15 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
               <Copy size={16} /> Copiar link do projetor
             </button>
           )}
-          <a className="studio-control studio-accent" href={projectorPath ?? `/${encodeURIComponent(slug)}/screen`} target="_blank" rel="noopener noreferrer">
-            <ExternalLink size={17} /> {projectorPath ? 'Abrir projetor' : 'Abrir ecrã'}
+          <a className="studio-control studio-accent" href={projectorPath ?? `/${encodeURIComponent(slug)}/screen`} target="_blank" rel="noopener noreferrer"
+            onClick={event => {
+              if (!localVideoStudio.current || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              if (!localVideoStudio.current.openScreen()) {
+                setError('O navegador bloqueou a janela do projetor. Autoriza janelas deste site e tenta novamente.');
+              }
+            }}>
+            <ExternalLink size={17} /> Abrir projetor
           </a>
         </div>
       </header>
@@ -1065,7 +1073,7 @@ export default function LiveStudioDashboard({ slug }: { slug: string }) {
       )}
       {activeTab === 'projection' && <ProjectionQueue slug={slug} />}
       <div hidden={activeTab !== 'local-video'}>
-        <LocalVideoStudio key={slug} slug={slug} projectorPath={projectorPath} emergency={isEmergency} />
+        <LocalVideoStudio key={slug} ref={localVideoStudio} slug={slug} projectorPath={projectorPath} emergency={isEmergency} />
       </div>
       {activeTab === 'program' && <LiveProgramControl slug={slug} />}
       <div hidden={activeTab !== 'camera'}><CameraStudioPanel slug={slug} captionTable={cameraTable} /></div>
